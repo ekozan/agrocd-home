@@ -56,6 +56,10 @@ spec:
               type: LoadBalancer
               ipFamilyPolicy: PreferDualStack
               externalTrafficPolicy: Local
+              # Pas de NodePort implicite : Traefik n'est joignable que via
+              # l'IP MetalLB, pas sur <IP nœud>:3xxxx (que UFW ne filtre pas).
+              # Exigé par la ValidatingAdmissionPolicy deny-nodeports.
+              allocateLoadBalancerNodePorts: false
         ingressClass:  # @schema additionalProperties: false
           enabled: true
           isDefaultClass: true

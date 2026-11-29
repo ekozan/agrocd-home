@@ -251,6 +251,8 @@ metadata:
 spec:
   type: LoadBalancer
   externalTrafficPolicy: Local
+  # Pas de NodePort implicite (cf. init/05-deny-nodeports.yaml).
+  allocateLoadBalancerNodePorts: false
   ipFamilyPolicy: PreferDualStack
   ipFamilies:
     - IPv4

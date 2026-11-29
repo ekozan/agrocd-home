@@ -70,8 +70,16 @@ Choisir une version k3s **encore supportée** (l'ancienne doc figeait
 K3S_VERSION="v1.xx.y+k3s1"   # À VÉRIFIER : version actuellement en place
 COMMON_ARGS="--disable traefik,servicelb \
   --cluster-cidr=10.42.0.0/16,2001:cafe:42:0::/56 \
-  --service-cidr=10.43.0.0/16,2001:cafe:42:1::/112"
+  --service-cidr=10.43.0.0/16,2001:cafe:42:1::/112 \
+  --kube-proxy-arg=nodeport-addresses=127.0.0.1/32,::1/128"
 ```
+
+> `nodeport-addresses` restreint les NodePorts à la loopback : aucun port
+> 30000-32767 n'est joignable depuis le réseau (UFW ne peut pas les filtrer).
+> Les IP MetalLB ne sont pas concernées. Les **deux** familles doivent être
+> listées : une famille absente de la liste signifie « toutes les adresses ».
+> Détails et migration d'un cluster existant :
+> [`hardening.md` § NodePorts](hardening.md#3-nodeports--trois-niveaux).
 
 Premier master (initialise etcd embarqué) :
 

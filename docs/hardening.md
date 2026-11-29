@@ -46,8 +46,8 @@ Les nœuds n'avaient aucun filtrage local : SSH, l'API (6443), etcd
 
 > **Ce qu'UFW ne filtre pas.** Le trafic vers les IP MetalLB et les NodePorts
 > est DNATé par kube-proxy *avant* la chaîne INPUT : il est gouverné par les
-> Services et les NetworkPolicies, pas par UFW. Exposer un service = créer un
-> `LoadBalancer`/`NodePort`, donc à relire en revue. Le filtrage Internet →
+> Services et les NetworkPolicies, pas par UFW. Les NodePorts sont traités
+> au [§ 3](#3-nodeports--trois-niveaux). Le filtrage Internet →
 > `10.99.0.0/24` se fait sur l'OPNsense (seuls 80/443 et 7881-7882 doivent être
 > NATés).
 
@@ -75,6 +75,81 @@ Désormais seuls ces namespaces atteignent le 5432, et l'opérateur
 > Tout nouveau consommateur de `pg-main` doit être ajouté à
 > `allow-db-clients`, sinon sa connexion expire (timeout, pas d'erreur
 > d'authentification).
+
+### 3. NodePorts — trois niveaux
+
+Un NodePort ouvre un port 30000-32767 sur **toutes les IP de tous les
+nœuds**, hors UFW. Dans un namespace sans NetworkPolicy, le service est alors
+joignable par tout le LAN, NetBird et tous les pods. Et tout Service
+`LoadBalancer` en alloue un **implicitement** (c'était le cas de Traefik et de
+LiveKit).
+
+| Niveau | Mesure | Où | Effet |
+|--------|--------|----|-------|
+| 1 — nœud | `kube-proxy-arg: nodeport-addresses=127.0.0.1/32,::1/128` | `/etc/rancher/k3s/config.yaml` | Les NodePorts ne répondent plus que sur la loopback, quel que soit le Service |
+| 2 — Services | `allocateLoadBalancerNodePorts: false` | `init/00-traefik3.yaml`, `chat/element-call.yaml` | Traefik et LiveKit n'allouent plus de NodePort |
+| 3 — admission | `ValidatingAdmissionPolicy` `deny-nodeports` | `init/05-deny-nodeports.yaml` | Signale (puis refuse) tout `NodePort` et tout `LoadBalancer` avec NodePort |
+
+Exception ponctuelle au niveau 3 : label `ffd.link/allow-nodeport: "true"` sur
+le Service (le niveau 1 le rend de toute façon injoignable depuis le réseau).
+
+#### Migration (cluster existant)
+
+**a. Niveau 1, un nœud à la fois** (k3s ≥ 1.29 recommandé) :
+
+```bash
+sudo tee -a /etc/rancher/k3s/config.yaml <<'YAML'
+kube-proxy-arg:
+  - "nodeport-addresses=127.0.0.1/32,::1/128"
+YAML
+# si config.yaml contient déjà une clé kube-proxy-arg, y ajouter l'entrée
+sudo systemctl restart k3s
+kubectl get nodes      # attendre Ready avant le nœud suivant
+```
+
+Vérifier depuis une autre machine du LAN qu'un NodePort ne répond plus :
+`nc -vz <IP nœud> <nodePort>` (récupérer un port avec `kubectl get svc -A | grep -E '3[0-9]{4}'`).
+
+**b. Niveau 2 — retirer les NodePorts déjà alloués.** Passer
+`allocateLoadBalancerNodePorts` à `false` **ne libère pas** les ports déjà
+attribués (comportement Kubernetes), et ArgoCD ne les retire pas non plus
+(champ absent des manifests). Après le sync ArgoCD, une seule fois :
+
+```bash
+for svc in traefik/traefik3 matrix/livekit-media; do
+  ns=${svc%/*}; name=${svc#*/}
+  n=$(kubectl -n "$ns" get svc "$name" -o json | jq '.spec.ports | length')
+  ops=$(for i in $(seq 0 $((n-1))); do printf '{"op":"remove","path":"/spec/ports/%d/nodePort"},' "$i"; done)
+  kubectl -n "$ns" patch svc "$name" --type json -p "[${ops%,}]"
+done
+kubectl get svc -A -o wide | grep LoadBalancer   # colonne PORT(S) sans :3xxxx
+```
+
+Le nom exact du Service Traefik dépend du chart : vérifier avec
+`kubectl -n traefik get svc`.
+
+**c. Niveau 3 — passer en `Deny`.** La policy est livrée en
+`validationActions: [Warn, Audit]` : elle n'interrompt aucun sync, mais
+`kubectl apply` affiche un avertissement et l'audit log trace l'écart. Lister
+les Services encore non conformes :
+
+```bash
+kubectl get svc -A -o json | jq -r '.items[]
+  | select(.metadata.namespace != "kube-system")
+  | select(.metadata.labels["ffd.link/allow-nodeport"] != "true")
+  | select(.spec.type == "NodePort" or (.spec.type == "LoadBalancer"
+      and (.spec.allocateLoadBalancerNodePorts != false
+           or ([.spec.ports[] | select(.nodePort)] | length > 0))))
+  | "\(.metadata.namespace)/\(.metadata.name) \(.spec.type)"'
+```
+
+Quand la liste est vide, remplacer `[Warn, Audit]` par `[Deny]` dans
+`init/05-deny-nodeports.yaml`. Un chart qui créerait ensuite un NodePort fera
+échouer le sync ArgoCD (message explicite) au lieu de s'ouvrir en silence.
+
+> La policy nécessite Kubernetes ≥ 1.30 (`admissionregistration.k8s.io/v1`).
+> Sur une version antérieure, le sync de l'app `clusterinit` échoue sur ce
+> fichier : mettre k3s à jour d'abord.
 
 ## Reste à faire (non implémenté)
 

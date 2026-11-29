@@ -1,0 +1,77 @@
+# Garde-fou : aucun Service ne doit ouvrir de NodePort.
+#
+# Un NodePort ouvre un port 30000-32767 sur TOUTES les IP de TOUS les nœuds.
+# kube-proxy le DNATe avant la chaîne INPUT : UFW (scripts/ufw-k3s-node.sh) ne
+# le filtre pas, seules les NetworkPolicies du namespace cible protègent.
+# Un Service LoadBalancer alloue AUSSI un NodePort par défaut.
+#
+# Règles (Services de tous les namespaces sauf kube-system) :
+#   1. type: NodePort interdit ;
+#   2. type: LoadBalancer → allocateLoadBalancerNodePorts: false obligatoire
+#      et aucun nodePort sur les ports.
+# (healthCheckNodePort, alloué pour externalTrafficPolicy: Local, n'est pas
+#  concerné : il ne sert que l'endpoint /healthz de kube-proxy.)
+#
+# Exception ponctuelle : label `ffd.link/allow-nodeport: "true"` sur le Service.
+#
+# ⚠️ Déploiement en deux temps — voir docs/hardening.md § NodePorts :
+#   - validationActions [Warn, Audit] : signale sans bloquer (état actuel) ;
+#   - une fois les nodePorts existants retirés, passer à [Deny].
+# Requiert Kubernetes ≥ 1.30 (API admissionregistration.k8s.io/v1).
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: deny-nodeports
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["services"]
+  validations:
+    - expression: "object.spec.type != 'NodePort'"
+      message: >-
+        Service de type NodePort interdit (port ouvert sur tous les nœuds, hors
+        UFW). Utiliser ClusterIP + Ingress, ou LoadBalancer MetalLB avec
+        allocateLoadBalancerNodePorts: false. Exception : label
+        ffd.link/allow-nodeport=true.
+      reason: Forbidden
+    - expression: >-
+        object.spec.type != 'LoadBalancer' ||
+        (has(object.spec.allocateLoadBalancerNodePorts) &&
+         object.spec.allocateLoadBalancerNodePorts == false)
+      message: >-
+        Service LoadBalancer sans allocateLoadBalancerNodePorts: false : un
+        NodePort implicite serait ouvert sur tous les nœuds.
+      reason: Forbidden
+    - expression: >-
+        object.spec.type != 'LoadBalancer' || !has(object.spec.ports) ||
+        object.spec.ports.all(p, !has(p.nodePort) || p.nodePort == 0)
+      message: >-
+        Service LoadBalancer avec un nodePort alloué. Le retirer :
+        kubectl patch svc <nom> -n <ns> --type json
+        -p '[{"op":"remove","path":"/spec/ports/<i>/nodePort"}]'
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: deny-nodeports
+spec:
+  policyName: deny-nodeports
+  # Phase 1 : signaler sans bloquer. Passer à [Deny] après nettoyage.
+  validationActions: [Warn, Audit]
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values: ["kube-system"]
+    objectSelector:
+      matchExpressions:
+        - key: ffd.link/allow-nodeport
+          operator: NotIn
+          values: ["true"]
