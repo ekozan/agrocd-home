@@ -51,6 +51,9 @@ Kubernetes Cluster
 | Helm | 3.x (pour debug local uniquement) |
 
 > ArgoCD doit être déjà installé et fonctionnel sur le cluster avant d'appliquer ce repo.
+>
+> La couche de base hors ArgoCD (installation k3s, MetalLB BGP/BFD avec l'OPNsense,
+> Longhorn, installation d'ArgoCD) est documentée dans [`docs/bootstrap.md`](docs/bootstrap.md).
 
 ---
 
@@ -193,6 +196,9 @@ agrocd-home/
 │   ├── kelos/                # Token Console, NetworkPolicy (accès NetBird), agent Claude (kelos-agents) + README
 │   ├── litellm.yaml
 │   └── litellm-secret.yaml
+│
+├── docs/
+│   └── bootstrap.md            # Couche de base hors ArgoCD : k3s, MetalLB, Longhorn, ArgoCD
 │
 ├── scripts/
 │   └── clean-master-node.sh    # Nettoyage d'un nœud master (hors ArgoCD, dry-run par défaut)
