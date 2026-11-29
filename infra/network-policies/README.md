@@ -28,3 +28,4 @@ par namespace, puis rouvrent explicitement les seuls flux légitimes.
 | `gitea` | Traefik → namespace ; intra-namespace (gitea/runner → PostgreSQL/Valkey) |
 | `coder` | Traefik → namespace ; intra-namespace (coder → PostgreSQL) |
 | `litellm` | intra-namespace ; `coder` → :4000 *(hypothèse, à valider)* |
+| `database` | intra-namespace ; `cnpg-system` → :8000 ; zitadel, gitea, oxicloud, euro-office, litellm, coder → :5432 |

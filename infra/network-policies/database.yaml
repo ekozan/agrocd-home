@@ -1,0 +1,82 @@
+---
+# default-deny ingress dans le namespace database (instance CNPG pg-main).
+# C'est la base PARTAGÉE de toutes les applications : sans policy, n'importe
+# quel pod du cluster (CI Gitea, agents Kelos, workspaces Kasm…) peut tenter
+# une connexion sur 5432. L'authentification Postgres reste la 2e barrière.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: database
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+# Intra-namespace : réplication / instance manager entre instances CNPG,
+# Jobs d'initialisation des bases (02-db-*.yaml).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-same-namespace
+  namespace: database
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector: {}
+---
+# Opérateur CloudNativePG → instance manager (:8000, statut / pilotage).
+# Sans ce flux l'opérateur ne voit plus l'état du cluster (failover, backups).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-cnpg-operator
+  namespace: database
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: pg-main
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cnpg-system
+      ports:
+        - protocol: TCP
+          port: 8000
+---
+# Clients PostgreSQL (:5432) : uniquement les namespaces qui ont une base
+# dans pg-main (infra/postgres/02-db-*.yaml) et leurs Jobs de migration.
+# Ajouter ici tout nouveau consommateur.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-db-clients
+  namespace: database
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: pg-main
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values:
+                  - zitadel
+                  - gitea
+                  - oxicloud
+                  - euro-office
+                  - litellm   # désactivé (dev/disabled), conservé pour la réactivation
+                  - coder     # désactivé (dev/disabled), conservé pour la réactivation
+      ports:
+        - protocol: TCP
+          port: 5432

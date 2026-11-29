@@ -54,6 +54,9 @@ Kubernetes Cluster
 >
 > La couche de base hors ArgoCD (installation k3s, MetalLB BGP/BFD avec l'OPNsense,
 > Longhorn, installation d'ArgoCD) est documentée dans [`docs/bootstrap.md`](docs/bootstrap.md).
+>
+> Durcissement (pare-feu UFW des nœuds, état des lieux et mesures restant à faire) :
+> [`docs/hardening.md`](docs/hardening.md).
 
 ---
 
@@ -198,10 +201,12 @@ agrocd-home/
 │   └── litellm-secret.yaml
 │
 ├── docs/
-│   └── bootstrap.md            # Couche de base hors ArgoCD : k3s, MetalLB, Longhorn, ArgoCD
+│   ├── bootstrap.md            # Couche de base hors ArgoCD : k3s, MetalLB, Longhorn, ArgoCD
+│   └── hardening.md            # Durcissement : en place / ajouté / reste à faire
 │
 ├── scripts/
-│   └── clean-master-node.sh    # Nettoyage d'un nœud master (hors ArgoCD, dry-run par défaut)
+│   ├── clean-master-node.sh    # Nettoyage d'un nœud master (hors ArgoCD, dry-run par défaut)
+│   └── ufw-k3s-node.sh         # Pare-feu UFW d'un nœud k3s (dry-run + rollback auto)
 │
 └── chat/
     ├── tuwunel.yaml            # Tuwunel — manifests bruts (NS, ConfigMap, PVC, Deployment, Service, Ingress, ExternalSecret)
