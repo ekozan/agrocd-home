@@ -29,3 +29,4 @@ par namespace, puis rouvrent explicitement les seuls flux légitimes.
 | `coder` | Traefik → namespace ; intra-namespace (coder → PostgreSQL) |
 | `litellm` | intra-namespace ; `coder` → :4000 *(hypothèse, à valider)* |
 | `database` | intra-namespace ; `cnpg-system` → :8000 ; zitadel, gitea, oxicloud, euro-office, litellm, coder → :5432 |
+| `argocd` | intra-namespace ; Traefik → argocd-server :8080. Remplace la policy `argocd-server-network-policy` d'install.yaml (ouverte à tous) |

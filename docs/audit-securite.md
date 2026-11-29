@@ -22,13 +22,13 @@ n'ont pas été rendues ; leurs conteneurs ne sont pas comptés dans le § 2.
 | 1. Plan de contrôle & nœuds k3s | ❓ | Rien n'est versionné : à vérifier sur les nœuds |
 | 2. Sécurité des pods | ❌ | Pas de Pod Security Admission ; 14 conteneurs sur 24 sans `securityContext` durci |
 | 3. RBAC & ServiceAccounts | ✅ / ⚠️ | RBAC minimal ; token de SA monté partout sauf 7 workloads |
-| 4. Réseau | ⚠️ | 10 namespaces sans NetworkPolicy dont `argocd` ; aucune policy egress |
+| 4. Réseau | ⚠️ | 9 namespaces sans NetworkPolicy (`argocd` traité) ; aucune policy egress |
 | 5. Secrets | ✅ / ❓ | OpenBao + External-Secrets ; chiffrement etcd inconnu |
 | 6. Supply-chain | ⚠️ | Images épinglées, sources filtrées ; pas de contrôle des registres ni de signatures |
 | 7. Chiffrement des flux | ⚠️ | PostgreSQL accepte le clair ; pas d'en-têtes de sécurité HTTP |
 | 8. Journalisation & détection | ⚠️ | CrowdSec au bord ; pas d'audit log versionné ni de détection runtime |
 | 9. Ressources | ✅ | LimitRanges + PriorityClasses |
-| 10. Sauvegarde | ❓ | Ni etcd ni `pg-main` sauvegardés hors nœud dans le repo |
+| 10. Sauvegarde | ⚠️ | `pg-main` : WAL continus + base quotidienne vers TrueNAS S3 (à mettre en service) ; etcd et Longhorn ❓ |
 
 ---
 
@@ -110,8 +110,8 @@ CrowdSec (`crowdsec-lapi-secret-gen`, `crowdsec-bouncer-register`,
 
 | Contrôle | État | Détail |
 |----------|------|--------|
-| Default-deny ingress | ⚠️ | Couverts : crowdsec, matrix, zitadel, gitea, coder, litellm, oxicloud, euro-office, database. Console Kelos limitée à NetBird |
-| Namespaces sans policy | ❌ | **`argocd`**, `netbird`, `kasm`, `kelos-agents`, `mermaid-live`, `serviceredirect`, `external-secrets`, `cert-manager`, `cnpg-system`, `traefik` (exclu volontairement) |
+| Default-deny ingress | ⚠️ | Couverts : crowdsec, matrix, zitadel, gitea, coder, litellm, oxicloud, euro-office, database, **argocd** (server limité à Traefik). Console Kelos limitée à NetBird |
+| Namespaces sans policy | ❌ | `netbird`, `kasm`, `kelos-agents`, `mermaid-live`, `serviceredirect`, `external-secrets`, `cert-manager`, `cnpg-system`, `traefik` (exclu volontairement) |
 | Default-deny egress | ❌ | Aucune policy egress. Prioritaire pour `kelos-agents`, les runners Gitea et `kasm`, qui exécutent du code non fiable |
 | Accès aux métadonnées / LAN depuis les pods | ❌ | Sans egress, un pod peut joindre l'OPNsense, le NAS TrueNAS, OpenBao (`10.10.0.245`) |
 | NodePorts | ✅ / ⏳ | Corrigé sur cette branche (3 niveaux) ; la policy reste en `Warn` en attendant la migration |
@@ -172,7 +172,7 @@ CrowdSec (`crowdsec-lapi-secret-gen`, `crowdsec-bouncer-register`,
 | Contrôle | État | Détail |
 |----------|------|--------|
 | Snapshots etcd hors nœud et chiffrés | ❓ | `k3s etcd-snapshot list` ; la cible S3 éventuelle est hors Git |
-| Sauvegarde `pg-main` | ❌ | Pas de `backup`/`barmanObjectStore`/`ScheduledBackup` dans `01-cluster.yaml` : la base de toutes les apps n'a qu'une instance (`instances: 1`) et aucune sauvegarde |
+| Sauvegarde `pg-main` | ⏳ | Plugin Barman Cloud : WAL continus (PITR) + `ScheduledBackup` quotidien vers `s3://pg-backups/` (MinIO TrueNAS), rétention 30 j. Prérequis TrueNAS/OpenBao et restauration : [`infra/postgres/README.md`](../infra/postgres/README.md#sauvegardes-truenas-s3). Restauration à tester. Reste : une seule instance (`instances: 1`) et sauvegarde sur le même NAS que le stockage (pas de copie hors site) |
 | Volumes Longhorn | ❓ | Cible de backup Longhorn hors Git |
 
 ---
@@ -181,9 +181,9 @@ CrowdSec (`crowdsec-lapi-secret-gen`, `crowdsec-bouncer-register`,
 
 | # | Action | Couvre | Effort | Risque de casse |
 |---|--------|--------|--------|-----------------|
-| 1 | **Sauvegarde `pg-main`** (`ScheduledBackup` CNPG vers TrueNAS S3 / MinIO) | § 10 | moyen | nul |
+| 1 | ~~Sauvegarde `pg-main`~~ ⏳ livrée : créer bucket + secret, merger, **tester une restauration** | § 10 | faible | redémarrage de pg-main (~1 min) |
 | 2 | Vérifier et corriger les points ❓ du § 1 : `k3s.yaml` en 600, `secrets-encryption`, audit log, `DenyServiceExternalIPs`, PSA `psa.yaml` | § 1 | faible | faible (redémarrage k3s par nœud) |
-| 3 | **NetworkPolicy `argocd`** + `kelos-agents`, `kasm`, `netbird` | § 4 | faible | moyen (bien lister les flux) |
+| 3 | ~~NetworkPolicy `argocd`~~ ✅ ; reste `kelos-agents`, `kasm`, `netbird` | § 4 | faible | moyen (bien lister les flux) |
 | 4 | Egress default-deny sur `kelos-agents`, runners Gitea, `kasm` (bloquer `10.0.0.0/8` sauf DNS) | § 4 | moyen | moyen |
 | 5 | Labels PSA `warn` + `audit` = `restricted` sur tous les namespaces applicatifs, puis `enforce: baseline` | § 2 | faible | nul en `warn` |
 | 6 | `securityContext` durci sur `tuwunel`, `oxicloud`, `euro-office`, NetBird ; justifier ou retirer `SYS_ADMIN` | § 2 | moyen | moyen (tester chaque image) |

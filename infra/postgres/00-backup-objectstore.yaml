@@ -1,0 +1,69 @@
+# Sauvegarde de pg-main vers le S3 (MinIO) de TrueNAS, via le plugin
+# Barman Cloud (infra/03-barman-cloud-plugin.yaml).
+#
+#   - WAL archivés en continu → restauration à n'importe quel instant (PITR)
+#   - sauvegarde de base quotidienne (ScheduledBackup, 02-backup-schedule.yaml)
+#   - rétention 30 jours, appliquée par le plugin
+#
+# Prérequis (une fois, voir infra/postgres/README.md § Sauvegardes) :
+#   1. bucket `pg-backups` + utilisateur dédié sur le MinIO de TrueNAS ;
+#   2. identifiants dans OpenBao : kubernetes/database/backup-s3
+#      (propriétés access_key_id, secret_access_key).
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: pg-backup-s3
+  namespace: database
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: openbao-backend
+    kind: ClusterSecretStore
+  target:
+    name: pg-backup-s3
+    creationPolicy: Owner
+  data:
+    - secretKey: ACCESS_KEY_ID
+      remoteRef:
+        key: kubernetes/database/backup-s3
+        property: access_key_id
+    - secretKey: ACCESS_SECRET_KEY
+      remoteRef:
+        key: kubernetes/database/backup-s3
+        property: secret_access_key
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: truenas-s3
+  namespace: database
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  retentionPolicy: "30d"
+  configuration:
+    # Les sauvegardes vont dans s3://pg-backups/pg-main/ (nom du Cluster).
+    destinationPath: s3://pg-backups/
+    # ⚠️ À VÉRIFIER : port de l'API S3 du MinIO TrueNAS (9000 en standard,
+    # souvent 30000 pour l'app TrueNAS SCALE). En HTTP les sauvegardes
+    # transitent en clair sur le LAN, comme le flux OpenBao ; avec un
+    # certificat MinIO, passer en https et renseigner endpointCA.
+    endpointURL: http://10.10.0.245:9000
+    # Endpoint par IP : boto3 utilise déjà l'adressage « path » attendu par
+    # MinIO. Avec un nom DNS, ajouter `s3AddressingStyle: path`.
+    s3Credentials:
+      accessKeyId:
+        name: pg-backup-s3
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: pg-backup-s3
+        key: ACCESS_SECRET_KEY
+    wal:
+      compression: gzip
+      maxParallel: 2
+    data:
+      compression: gzip
+      jobs: 2

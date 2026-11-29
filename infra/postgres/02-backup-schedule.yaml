@@ -1,0 +1,23 @@
+# Sauvegarde de base quotidienne de pg-main (ObjectStore truenas-s3 :
+# 00-backup-objectstore.yaml).
+---
+# Sauvegarde de base quotidienne. Format cron CNPG à 6 champs (secondes en
+# tête), heure UTC : 02:00 UTC = 03:00 (hiver) / 04:00 (été) à Paris.
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: pg-main-daily
+  namespace: database
+  annotations:
+    # Après le Cluster (wave 1).
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  schedule: "0 0 2 * * *"
+  # Première sauvegarde dès la création, sans attendre la nuit.
+  immediate: true
+  backupOwnerReference: self
+  cluster:
+    name: pg-main
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io

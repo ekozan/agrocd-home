@@ -1,0 +1,82 @@
+# NetworkPolicies du namespace argocd.
+#
+# ArgoCD détient les droits cluster-admin et les identifiants des dépôts :
+# un pod qui joint repo-server (:8081) ou redis (:6379) peut injecter des
+# manifests ou lire le cache des Applications. Seul Traefik (IngressRoute
+# argocd.ffd.link, déjà limitée au LAN + NetBird) doit atteindre argocd-server.
+#
+# Indépendant de la méthode d'installation : tous les flux internes entre
+# composants ArgoCD sont couverts par allow-same-namespace, que les policies
+# fournies par install.yaml existent ou non.
+#
+# ⚠️ ArgoCD applique lui-même ces policies : une erreur peut l'empêcher de se
+# réparer via Git. Retour arrière d'urgence :
+#   kubectl -n argocd delete netpol default-deny-ingress allow-same-namespace \
+#     allow-traefik-to-server argocd-server-network-policy
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: argocd
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+# Flux internes : server/controller/applicationset/notifications → repo-server
+# (8081), → redis (6379), server → dex (5556/5557).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-same-namespace
+  namespace: argocd
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector: {}
+---
+# Traefik → argocd-server (Service :443 → conteneur :8080).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-traefik-to-server
+  namespace: argocd
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: argocd-server
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+# Remplace la policy du même nom livrée par install.yaml, qui ouvre
+# argocd-server à TOUTES les sources (`ingress: [{}]`). Les NetworkPolicies
+# s'additionnent : tant qu'elle existe, les règles ci-dessus ne restreignent
+# rien pour argocd-server. Même nom → ArgoCD la reprend et la ramène à ce
+# contenu (selfHeal), y compris après une mise à jour d'ArgoCD par
+# `kubectl apply -f install.yaml`.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: argocd-server-network-policy
+  namespace: argocd
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: argocd-server
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector: {}

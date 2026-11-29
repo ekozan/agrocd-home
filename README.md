@@ -119,7 +119,7 @@ L'infrastructure est déployée en vagues successives grâce à l'annotation `ar
 | `0` | Traefik, Vault |
 | `1` | Cert-Manager, Trust-Manager, External-Secrets, Kubernetes-Replicator |
 | `2` | Issuers ACME (OVH webhook), Secret Stores (Vault/OpenBao) |
-| `3` | Certificat TLS PostgreSQL Zitadel, **Opérateur CloudNativePG** |
+| `3` | Certificat TLS PostgreSQL Zitadel, **Opérateur CloudNativePG**, plugin Barman Cloud (sauvegardes) |
 | `4` | **Instance PostgreSQL centralisée `pg-main` (+ bases)**, PostgreSQL Zitadel (legacy), Democratic-CSI (TrueNAS) |
 | `5` | Zitadel (IdP) |
 | `6` | Gitea |
@@ -167,6 +167,7 @@ agrocd-home/
 │   ├── 02-*.yaml             # Post-cert-manager, Post-external-secrets
 │   ├── 03-pre-zitadel.yaml
 │   ├── 03-cnpg-operator.yaml # Opérateur CloudNativePG
+│   ├── 03-barman-cloud-plugin.yaml # Plugin CNPG Barman Cloud (sauvegarde pg-main → TrueNAS S3)
 │   ├── 04-postgres.yaml      # App → ./infra/postgres (instance pg-main)
 │   ├── postgres/             # Cluster pg-main + rôles + bases (Database CRD)
 │   │   ├── README.md              # Guide : ajouter un user/base

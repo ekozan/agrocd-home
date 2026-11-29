@@ -152,6 +152,19 @@ Quand la liste est vide, remplacer `[Warn, Audit]` par `[Deny]` dans
 > Sur une version antérieure, le sync de l'app `clusterinit` échoue sur ce
 > fichier : mettre k3s à jour d'abord.
 
+### 4. NetworkPolicy `argocd` — `infra/network-policies/argocd.yaml`
+
+Default-deny ingress, flux internes autorisés, `argocd-server` joignable
+seulement depuis Traefik (déjà limité au LAN + NetBird). La policy
+`argocd-server-network-policy` d'install.yaml, ouverte à tous, est remplacée
+sous le même nom. Retour arrière d'urgence en tête du fichier.
+
+### 5. Sauvegarde `pg-main` → TrueNAS S3
+
+Plugin Barman Cloud (`infra/03-barman-cloud-plugin.yaml`), `ObjectStore` et
+`ScheduledBackup` dans `infra/postgres/`. Prérequis, mise en service et
+restauration : [`infra/postgres/README.md`](../infra/postgres/README.md#sauvegardes-truenas-s3).
+
 ## Reste à faire (non implémenté)
 
 Classé par rapport gain / risque. Les items « hôte » se font sur les nœuds ;

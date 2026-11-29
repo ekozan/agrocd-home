@@ -1,0 +1,43 @@
+# Plugin Barman Cloud de CloudNativePG : sauvegarde de pg-main (base +
+# WAL continus) vers un stockage S3, ici le MinIO de TrueNAS.
+#
+# Depuis CNPG 1.26 la sauvegarde « in-tree » (spec.backup.barmanObjectStore)
+# est dépréciée au profit de ce plugin. Il DOIT tourner dans le namespace de
+# l'opérateur (cnpg-system) et utilise cert-manager (wave 1) pour le mTLS
+# opérateur ↔ plugin.
+#
+# Configuration côté base : infra/postgres/00-backup-objectstore.yaml
+# (ObjectStore), 02-backup-schedule.yaml (ScheduledBackup) et spec.plugins dans infra/postgres/01-cluster.yaml.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cnpg-barman-cloud
+  namespace: argocd
+  annotations:
+    # Même vague que l'opérateur ; la CRD ObjectStore doit exister avant
+    # l'app postgres (wave 4).
+    argocd.argoproj.io/sync-wave: "3"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: homelab
+  destination:
+    server: "https://kubernetes.default.svc"
+    namespace: cnpg-system
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m
+  source:
+    chart: plugin-barman-cloud
+    repoURL: https://cloudnative-pg.github.io/charts
+    targetRevision: 0.9.0   # plugin v0.16.0 (requiert CNPG >= 1.26 ; opérateur 1.29.1)

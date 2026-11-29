@@ -29,6 +29,15 @@ spec:
     size: 10Gi
     storageClass: longhorn
 
+  # Archivage WAL continu + sauvegardes vers le S3 TrueNAS (plugin Barman
+  # Cloud, ObjectStore `truenas-s3` dans 00-backup-objectstore.yaml).
+  # ⚠️ L'ajout de ce bloc redémarre l'instance (1 seule → coupure ~1 min).
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: truenas-s3
+
   postgresql:
     parameters:
       max_connections: "200"
