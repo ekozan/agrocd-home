@@ -1,0 +1,95 @@
+# Egress des agents Kelos (namespace kelos-agents) : DNS + Internet public.
+#
+# Les agents exécutent du code arbitraire (Claude Code, commandes shell,
+# dépendances npm/pip) avec un token GitHub en écriture. Sans filtrage, un
+# agent piégé (prompt injection, paquet malveillant) peut sonder et attaquer
+# le LAN et le cluster : OPNsense, NAS / OpenBao (10.10.0.245), API
+# Kubernetes, PostgreSQL, ArgoCD…
+#
+# Autorisé : DNS du cluster et Internet public (GitHub, api.anthropic.com,
+# registres de paquets, API Fieldwire). Bloqué : tout le réseau privé, le
+# CGNAT / NetBird, le réseau des pods et services du cluster (IPv4 et IPv6),
+# le préfixe IPv6 public du LAN.
+#
+# ⚠️ L'API Kubernetes est bloquée (ClusterIP → IP des nœuds:6443). Les agents
+# n'ont aucun droit RBAC dans ce repo ; si une Session Kelos en a besoin,
+# décommenter le bloc `allow-kube-api` en bas du fichier.
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-egress
+  namespace: kelos-agents
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  namespace: kelos-agents
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-internet-public
+  namespace: kelos-agents
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8          # LAN (10.5/16, 10.10/16), pods 10.42/16, services 10.43/16
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 100.64.0.0/10       # CGNAT / pairs NetBird
+              - 169.254.0.0/16      # link-local / métadonnées
+        - ipBlock:
+            cidr: "::/0"
+            except:
+              - fc00::/7                # ULA (pool MetalLB fc00:99::/32)
+              - fe80::/10               # link-local
+              - 2001:cafe:42::/48       # pods (…:42:0::/56) et services (…:42:1::/112) k3s
+              - 2a01:e0a:a66:5140::/60  # ⚠️ À VÉRIFIER : préfixe IPv6 public délégué au LAN
+# ---
+# # Accès à l'API Kubernetes (à n'activer que si nécessaire). L'IP de
+# # destination est celle des nœuds après DNAT du Service `kubernetes`.
+# apiVersion: networking.k8s.io/v1
+# kind: NetworkPolicy
+# metadata:
+#   name: allow-kube-api
+#   namespace: kelos-agents
+# spec:
+#   podSelector: {}
+#   policyTypes:
+#     - Egress
+#   egress:
+#     - to:
+#         - ipBlock: {cidr: 10.10.0.130/32}   # À VÉRIFIER : IP des masters
+#         - ipBlock: {cidr: 10.10.0.131/32}
+#       ports:
+#         - protocol: TCP
+#           port: 6443
