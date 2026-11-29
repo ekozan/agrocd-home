@@ -20,7 +20,7 @@ n'ont pas été rendues ; leurs conteneurs ne sont pas comptés dans le § 2.
 | Domaine | État | Point principal |
 |---------|------|-----------------|
 | 1. Plan de contrôle & nœuds k3s | ❓ | Rien n'est versionné : à vérifier sur les nœuds |
-| 2. Sécurité des pods | ❌ | Pas de Pod Security Admission ; 14 conteneurs sur 24 sans `securityContext` durci |
+| 2. Sécurité des pods | ⚠️ | PSA en avertissement seulement (aucun `enforce`) ; 14 conteneurs sur 24 sans `securityContext` durci |
 | 3. RBAC & ServiceAccounts | ✅ / ⚠️ | RBAC minimal ; token de SA monté partout sauf 7 workloads |
 | 4. Réseau | ⚠️ | 9 namespaces sans NetworkPolicy (`argocd` traité) ; aucune policy egress |
 | 5. Secrets | ✅ / ❓ | OpenBao + External-Secrets ; chiffrement etcd inconnu |
@@ -68,7 +68,7 @@ avec des images épinglées par tag, il apporte peu ici. L'ancienne doc `K3s-Con
 
 | Contrôle | État | Détail |
 |----------|------|--------|
-| Labels Pod Security Admission sur les namespaces | ❌ | Aucun namespace n'a de label `pod-security.kubernetes.io/*` |
+| Labels Pod Security Admission sur les namespaces | ⚠️ | **Phase A en place** (`warn` + `audit`) : `restricted` sur traefik, crowdsec, cert-manager, external-secrets, zitadel, gitea, netbird, matrix, oxicloud, kasm, mermaid-live ; `baseline` sur euro-office ; `democratic-csi` en `enforce: privileged` (driver CSI). **Aucun `enforce`** ailleurs. Sans label : `argocd`, `database`, `cnpg-system`, `kelos-system`, `kelos-agents`, `serviceredirect` |
 | Pas de conteneur `privileged` | ✅ | Aucun |
 | Pas de `hostNetwork` / `hostPID` / `hostIPC` / `hostPath` / `hostPort` | ✅ | Aucun (hors charts) |
 | Capacités supplémentaires | ⚠️ | `netbird-router` : `NET_ADMIN`, `SYS_RESOURCE`, `SYS_ADMIN`. `NET_ADMIN` est nécessaire à WireGuard ; **`SYS_ADMIN` est quasi-root** et à justifier ou retirer |
@@ -185,7 +185,7 @@ CrowdSec (`crowdsec-lapi-secret-gen`, `crowdsec-bouncer-register`,
 | 2 | Vérifier et corriger les points ❓ du § 1 : `k3s.yaml` en 600, `secrets-encryption`, audit log, `DenyServiceExternalIPs`, PSA `psa.yaml` | § 1 | faible | faible (redémarrage k3s par nœud) |
 | 3 | ~~NetworkPolicy `argocd`~~ ✅ ; reste `kelos-agents`, `kasm`, `netbird` | § 4 | faible | moyen (bien lister les flux) |
 | 4 | Egress default-deny sur `kelos-agents`, runners Gitea, `kasm` (bloquer `10.0.0.0/8` sauf DNS) | § 4 | moyen | moyen |
-| 5 | Labels PSA `warn` + `audit` = `restricted` sur tous les namespaces applicatifs, puis `enforce: baseline` | § 2 | faible | nul en `warn` |
+| 5 | PSA : étendre `warn` + `audit` aux 6 namespaces sans label, lire les avertissements, puis passer en `enforce: baseline` (phase B) | § 2 | faible | nul en `warn` |
 | 6 | `securityContext` durci sur `tuwunel`, `oxicloud`, `euro-office`, NetBird ; justifier ou retirer `SYS_ADMIN` | § 2 | moyen | moyen (tester chaque image) |
 | 7 | Middleware `security-headers` (HSTS…) chaîné par défaut sur `websecure` | § 7 | faible | faible |
 | 8 | `pg_hba` `hostssl` uniquement + `sslmode=verify-full` partout | § 7 | faible | moyen |

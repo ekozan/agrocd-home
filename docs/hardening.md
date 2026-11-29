@@ -176,7 +176,7 @@ les autres sont des manifests à ajouter ici.
 | 2 | Haute | **Chiffrement des Secrets dans etcd** : `k3s secrets-encrypt status`, sinon `--secrets-encryption` | Les snapshots etcd contiennent sinon tous les Secrets en clair |
 | 3 | Haute | **NetworkPolicies manquantes** : `argocd`, `netbird`, `kasm`, `kelos-agents`, `mermaid-live`, `serviceredirect`, `external-secrets` | `argocd` en priorité (repo-server / redis = prise de contrôle du cluster) |
 | 4 | Haute | **Règles OPNsense** : n'autoriser vers le VLAN des nœuds que 80/443/7881-7882 vers le pool MetalLB depuis le WAN | UFW ne voit pas ce trafic (cf. plus haut) |
-| 5 | Moyenne | **Pod Security Admission** : labels `pod-security.kubernetes.io/warn=restricted` + `audit=restricted` sur les namespaces applicatifs, puis `enforce=baseline` | Commencer en `warn` (aucune casse), lire les avertissements, puis durcir |
+| 5 | Moyenne | **Pod Security Admission** : la phase A (`warn` + `audit` = `restricted`) couvre déjà la plupart des namespaces. Reste : `argocd`, `database`, `cnpg-system`, `kelos-*`, `serviceredirect`, puis la phase B `enforce=baseline` | Lire les avertissements avant d'imposer |
 | 6 | Moyenne | **Egress** default-deny sur `kelos-agents`, `gitea` (runners), `kasm` | Ce sont les namespaces qui exécutent du code non fiable |
 | 7 | Moyenne | **Mises à jour auto de l'OS** (`unattended-upgrades`, sécurité seule, sans reboot auto) | |
 | 8 | Moyenne | **Audit log k3s** (`--kube-apiserver-arg=audit-log-path=…` + policy) | Traçabilité des `exec` / lectures de Secrets |
