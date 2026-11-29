@@ -56,6 +56,27 @@ sudo apt-get install -y open-iscsi nfs-common
 sudo systemctl enable --now iscsid
 ```
 
+### Réglages système (inotify)
+
+Sans cela, au-delà de quelques dizaines de pods : `Failed to allocate
+directory watch: Too many open files` (journalctl, `kubectl logs -f`,
+contrôleurs, Longhorn). La limite par défaut `fs.inotify.max_user_instances`
+vaut 128 et est partagée par tous les processus root du nœud.
+
+```bash
+sudo ./scripts/k3s-node-tuning.sh --apply --only inotify
+# équivalent manuel :
+sudo tee /etc/sysctl.d/99-k3s.conf >/dev/null <<'SYSCTL'
+fs.inotify.max_user_instances = 8192
+fs.inotify.max_user_watches = 1048576
+fs.inotify.max_queued_events = 16384
+SYSCTL
+sudo sysctl --system | grep inotify
+```
+
+Les valeurs s'appliquent à chaud ; redémarrer k3s (et `systemd-journald` si
+besoin) pour que les processus déjà en échec réessaient.
+
 ---
 
 ## 2. Installation k3s
@@ -100,6 +121,36 @@ curl -sfL https://get.k3s.io | K3S_KUBECONFIG_MODE="644" \
 
 > `--cluster-init` ne doit être passé **qu'au premier** nœud ; les suivants
 > rejoignent via `--server`.
+
+### Cache d'images entre nœuds (miroir de registre intégré)
+
+k3s embarque [Spegel](https://docs.k3s.io/installation/registry-mirror) : une
+image déjà présente sur un nœud est servie aux autres en P2P au lieu d'être
+re-téléchargée depuis Docker Hub / ghcr.io (limites de débit, pannes amont,
+redémarrage plus rapide d'un nœud). Rien à déployer dans le cluster.
+
+```bash
+sudo ./scripts/k3s-node-tuning.sh --only registry                    # aperçu
+sudo ./scripts/k3s-node-tuning.sh --apply --only registry --restart  # un nœud à la fois
+```
+
+Le script écrit `/etc/rancher/k3s/registries.yaml` (registres partagés :
+`docker.io`, `ghcr.io`, `registry.k8s.io`, `quay.io`) et ajoute
+`embedded-registry: true` à `config.yaml` sur les servers. Un
+`registries.yaml` existant n'est pas écrasé sans `--force`.
+
+| Point | Détail |
+|-------|--------|
+| Ports | 5001/tcp (P2P) et 6443/tcp entre nœuds, ouverts par `scripts/ufw-k3s-node.sh` |
+| Pas un cache persistant | Seules les images **présentes** sur au moins un nœud sont partagées. Le GC d'images du kubelet et `scripts/clean-master-node.sh --only images` les retirent ; si tous les nœuds ont purgé une image, elle revient de l'upstream |
+| `latest` | Jamais partagé (les images du repo sont épinglées) |
+| Sécurité | Accès authentifié (certificats de la CA du cluster, clé P2P). Le modèle suppose une **confiance égale entre nœuds** : un nœud compromis peut servir une image piégée aux autres pour un même tag. Épingler par digest les images sensibles |
+| Vérifier | `sudo k3s crictl pull <image>` sur un nœud puis sur un autre : le second doit être quasi instantané ; `journalctl -u k3s \| grep -i spegel` |
+
+> Pour un vrai cache persistant (qui survit aux purges et à une panne de
+> Docker Hub), ajouter plus tard un registre pull-through (Zot, ou
+> `registry:2` en mode proxy) sur le NAS, déclaré comme `endpoint` dans
+> `registries.yaml`.
 
 Récupérer le kubeconfig :
 

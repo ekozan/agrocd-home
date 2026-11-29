@@ -5,7 +5,8 @@
 #
 # Ferme tous les ports du nœud par défaut, puis rouvre uniquement :
 #   - SSH et API Kubernetes (6443) depuis les réseaux d'administration ;
-#   - les flux inter-nœuds k3s (etcd, kubelet, flannel, metrics) ;
+#   - les flux inter-nœuds k3s (etcd, kubelet, flannel, metrics, miroir
+#     de registre intégré 5001) ;
 #   - BGP (179/tcp) et BFD (3784-3785/udp) depuis le pare-feu OPNsense seul ;
 #   - memberlist MetalLB (7946) entre nœuds ;
 #   - le trafic pods / services (CIDR k3s) en entrée et en transit (route).
@@ -121,6 +122,7 @@ for n in $(split "$NODES"); do
   ufw_ allow proto tcp from "$n" to any port 6443      comment "k8s api nodes"
   ufw_ allow proto tcp from "$n" to any port 2379:2380 comment "etcd"
   ufw_ allow proto tcp from "$n" to any port 10250     comment "kubelet"
+  ufw_ allow proto tcp from "$n" to any port 5001      comment "k3s embedded registry p2p"
   if [[ $WIREGUARD_FLANNEL -eq 1 ]]; then
     ufw_ allow proto udp from "$n" to any port 51820:51821 comment "flannel wireguard"
   else

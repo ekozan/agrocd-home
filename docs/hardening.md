@@ -39,6 +39,7 @@ Les nœuds n'avaient aucun filtrage local : SSH, l'API (6443), etcd
 | 6443 | tcp | réseaux admin + nœuds | API Kubernetes |
 | 2379-2380 | tcp | nœuds | etcd embarqué |
 | 10250 | tcp | nœuds + pods | kubelet (logs, exec, metrics-server) |
+| 5001 | tcp | nœuds | miroir de registre intégré k3s (P2P Spegel) |
 | 8472 | udp | nœuds | flannel VXLAN (`--wireguard` → 51820-51821) |
 | 7946 | tcp+udp | nœuds | memberlist MetalLB |
 | 179 | tcp | OPNsense | BGP |

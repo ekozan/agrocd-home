@@ -208,6 +208,7 @@ agrocd-home/
 │
 ├── scripts/
 │   ├── clean-master-node.sh    # Nettoyage d'un nœud master (hors ArgoCD, dry-run par défaut)
+│   ├── k3s-node-tuning.sh      # inotify + miroir de registre intégré (cache d'images P2P)
 │   └── ufw-k3s-node.sh         # Pare-feu UFW d'un nœud k3s (dry-run + rollback auto)
 │
 └── chat/
