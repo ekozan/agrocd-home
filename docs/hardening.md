@@ -1,7 +1,8 @@
 # Durcissement — état des lieux et plan
 
 Inventaire des mesures de sécurité **en place**, **ajoutées** et **restant à
-faire**, de l'hôte jusqu'aux applications. Complète
+faire**, de l'hôte jusqu'aux applications. L'audit détaillé contrôle par contrôle (CIS k3s,
+NSA/CISA, OWASP) est dans [`audit-securite.md`](audit-securite.md). Complète
 [`docs/bootstrap.md`](bootstrap.md) (couche hors ArgoCD).
 
 ## Déjà en place

@@ -202,7 +202,8 @@ agrocd-home/
 │
 ├── docs/
 │   ├── bootstrap.md            # Couche de base hors ArgoCD : k3s, MetalLB, Longhorn, ArgoCD
-│   └── hardening.md            # Durcissement : en place / ajouté / reste à faire
+│   ├── hardening.md            # Durcissement : en place / ajouté / reste à faire
+│   └── audit-securite.md       # Audit vs CIS k3s / NSA-CISA / OWASP, plan d'action
 │
 ├── scripts/
 │   ├── clean-master-node.sh    # Nettoyage d'un nœud master (hors ArgoCD, dry-run par défaut)
