@@ -107,6 +107,10 @@ spec:
               limits: {memory: 256Mi}
 
           prometheus-node-exporter:
+            # DaemonSet : un pod est figé sur chaque nœud. Si ce nœud est plein
+            # en réservations CPU, le pod reste Pending : priorité critique pour
+            # que le scheduler préempte un pod homelab-standard/low à la place.
+            priorityClassName: homelab-critical
             resources:
               requests: {cpu: 5m, memory: 32Mi}
               limits: {memory: 128Mi}
