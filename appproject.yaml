@@ -39,7 +39,7 @@ spec:
     - docker.litellm.ai/berriai
     - https://helm.kasm.com
     - ghcr.io/kelos-dev/charts
-    - https://victoriametrics.github.io/helm-charts/
+    - https://prometheus-community.github.io/helm-charts
 
   # Seul le cluster local est une destination valide (tous namespaces).
   destinations:

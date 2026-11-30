@@ -1,9 +1,10 @@
-# Monitoring léger : VictoriaMetrics (victoria-metrics-k8s-stack).
+# Monitoring : kube-prometheus-stack (Prometheus + Grafana).
 #
-# Plus sobre qu'un kube-prometheus-stack : VMSingle (stockage + requêtes, un seul
-# binaire), vmagent (scrape), node-exporter, kube-state-metrics, Grafana avec les
-# dashboards par défaut (nœuds, pods, namespaces). Pas d'Alertmanager ni de
-# vmalert (ni de règles) : à activer plus tard si besoin d'alertes.
+# Prometheus operator, Prometheus (rétention 15 j, PVC Longhorn 10 Gi),
+# node-exporter, kube-state-metrics, Grafana avec les dashboards par défaut
+# (nœuds, pods, namespaces). Règles par défaut conservées (les recording rules
+# alimentent les dashboards ; alertes visibles dans Prometheus/Grafana), mais
+# pas d'Alertmanager : à activer plus tard pour recevoir des notifications.
 #
 # Grafana : https://grafana.ffd.link (LAN + NetBird). Identifiants admin dans
 # OpenBao (cf. infra/monitoring/README.md).
@@ -26,54 +27,61 @@ spec:
     server: "https://kubernetes.default.svc"
     namespace: monitoring
   sources:
-    - repoURL: https://victoriametrics.github.io/helm-charts/
-      chart: victoria-metrics-k8s-stack
-      targetRevision: 0.98.1
+    - repoURL: https://prometheus-community.github.io/helm-charts
+      chart: kube-prometheus-stack
+      targetRevision: 93.3.0
       helm:
         releaseName: monitoring
         valuesObject:
-          # Requis avec ArgoCD (releaseName) pour que les VMServiceScrape
-          # sélectionnent les bons Services.
-          argocdReleaseOverride: monitoring
+          # Pas d'Alertmanager pour l'instant (stack minimale).
+          alertmanager:
+            enabled: false
 
-          victoria-metrics-operator:
-            # Webhook désactivé : son certificat auto-généré change à chaque
-            # rendu → diff ArgoCD permanent.
+          defaultRules:
+            create: true
+            rules:
+              alertmanager: false
+              windows: false
+
+          prometheusOperator:
+            # Webhook désactivé : ses certificats sont générés par des Jobs
+            # hooks (patch du caBundle) → diff ArgoCD permanent / syncs bloquées.
             admissionWebhooks:
+              enabled: false
+            tls:
               enabled: false
             resources:
               requests: {cpu: 20m, memory: 64Mi}
               limits: {memory: 256Mi}
 
-          vmsingle:
-            spec:
-              retentionPeriod: "30d"
-              storage:
-                storageClassName: longhorn
-                resources:
-                  requests:
-                    storage: 10Gi
-              resources:
-                requests: {cpu: 50m, memory: 256Mi}
-                limits: {memory: 1Gi}
-
-          vmagent:
-            spec:
+          prometheus:
+            prometheusSpec:
+              retention: 15d
+              retentionSize: 8GB
               scrapeInterval: 30s
+              # Prend TOUS les ServiceMonitor/PodMonitor/PrometheusRule du
+              # cluster (pas seulement ceux portant le label release=monitoring) :
+              # Traefik, CNPG, CrowdSec… peuvent en créer.
+              serviceMonitorSelectorNilUsesHelmValues: false
+              podMonitorSelectorNilUsesHelmValues: false
+              ruleSelectorNilUsesHelmValues: false
+              probeSelectorNilUsesHelmValues: false
+              scrapeConfigSelectorNilUsesHelmValues: false
+              storageSpec:
+                volumeClaimTemplate:
+                  spec:
+                    storageClassName: longhorn
+                    accessModes: ["ReadWriteOnce"]
+                    resources:
+                      requests:
+                        storage: 10Gi
               resources:
-                requests: {cpu: 20m, memory: 64Mi}
-                limits: {memory: 512Mi}
-
-          # Pas d'alerting pour l'instant (stack minimale).
-          alertmanager:
-            enabled: false
-          vmalert:
-            enabled: false
-          defaultRules:
-            enabled: false
+                requests: {cpu: 100m, memory: 512Mi}
+                limits: {memory: 2Gi}
 
           # k3s/RKE2 : etcd, scheduler, controller-manager et kube-proxy sont
-          # embarqués dans le binaire, sans Service à scraper → cibles « down ».
+          # embarqués dans le binaire, sans Service à scraper → cibles « down »
+          # (les règles et dashboards associés sont désactivés avec).
           kubeEtcd:
             enabled: false
           kubeScheduler:
@@ -81,6 +89,9 @@ spec:
           kubeControllerManager:
             enabled: false
           kubeProxy:
+            enabled: false
+
+          windowsMonitoring:
             enabled: false
 
           kube-state-metrics:
@@ -128,8 +139,8 @@ spec:
   syncPolicy:
     syncOptions:
       - CreateNamespace=true
-      # CRD du VictoriaMetrics operator trop volumineuses pour
-      # l'annotation last-applied (apply côté client).
+      # CRD du Prometheus operator trop volumineuses pour l'annotation
+      # last-applied (apply côté client) : « metadata.annotations: Too long ».
       - ServerSideApply=true
     automated:
       prune: true
