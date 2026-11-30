@@ -18,7 +18,7 @@ Objectif : plus d'exposition publique. Accès **local** (LAN) ou **NetBird**.
 | `s3.ffd.link` | 9000 | S3 (URL présignées Ente) | **public** si l'endpoint S3 de museum est `s3.ffd.link` (cf. § Partage Ente) |
 | `s3-console.ffd.link` | 9002 | Console S3 | proxy (SSO) |
 | `nas.ffd.link` | 80 | UI du NAS | proxy (SSO) |
-| `vault.ffd.link` | 20080 | Vaultwarden (apps/extensions) | client NetBird uniquement |
+| `vault.ffd.link` | 20080 | Vaultwarden (apps/extensions/web) | **public** ; `/admin` : LAN / NetBird uniquement (cf. § Vaultwarden) |
 | `openbao.ffd.link` | 14000 | OpenBao | proxy (SSO) ; **appelé par External Secrets** |
 | `homebox.ffd.link` / `komga.ffd.link` | 30149 / 30048 | Homebox / Komga | proxy (SSO) |
 | `home.ffd.link` | 8123 (`homev2`) | Home Assistant | app → client NetBird ; navigateur → proxy |
@@ -87,6 +87,18 @@ Traefik donne la priorité à la règle la plus longue : le routeur `Host + Path
 
 L'endpoint S3 de museum est bien `s3.ffd.link` (confirmé). Protéger les liens dans Ente (mot de passe, expiration).
 
+### Vaultwarden (accès externe)
+
+Ingress dédié `vaultwarden` (sans `local-only`, CrowdSec à rétablir) : apps
+mobiles, extensions et coffre web fonctionnent hors LAN sans NetBird. Seul
+`/admin` reste dans `homeserveringress` (`local-only-cluster`) : le routeur
+`Host + PathPrefix(/admin)` est plus long, donc prioritaire.
+
+Côté Vaultwarden : `SIGNUPS_ALLOWED=false`, `DOMAIN=https://vault.ffd.link`,
+2FA sur les comptes, `ADMIN_TOKEN` haché (argon2) ou panneau admin désactivé.
+Le DNS public de `vault.ffd.link` doit pointer vers l'IP publique (le split DNS
+du LAN reste sur Traefik).
+
 ## 2. DNS pour le LAN et les pairs NetBird
 
 `*.ffd.link` est public : depuis l'extérieur il résout vers l'IP publique, et la
@@ -128,7 +140,8 @@ HTTPS), vérifier le schéma attendu par le backend.
 
 - Depuis le LAN : `curl -I https://jellyfin.ffd.link` → 200/302.
 - Depuis la 4G sans NetBird : 403.
-- Téléphone avec NetBird : application Jellyfin / Ente / Vaultwarden OK.
+- Téléphone avec NetBird : application Jellyfin / Ente OK.
+- Vaultwarden depuis la 4G sans NetBird : app OK ; `curl -I https://vault.ffd.link/admin` → 403.
 - Navigateur distant : `https://nas.proxy.ffd.link` → login SSO.
 - Partage Ente : ouvrir un lien d'album depuis la 4G sans NetBird → l'album s'affiche, photos comprises ; `curl -I https://ente-api.ffd.link/` depuis la 4G → 403.
 - External Secrets : `kubectl get clustersecretstore openbao-backend` → `Valid`, et

@@ -1,8 +1,8 @@
 # Ingress des services du NAS. Mêmes noms que les objets Rancher existants :
 # ArgoCD les adopte (pas de doublon d'hôtes). Accès : LAN + pairs NetBird
 # (middleware local-only-cluster : les pairs NetBird arrivent via le routeur du
-# cluster, dont l'IP de pod 10.42.x.x est vue par Traefik) ; le partage public Ente et openbao ont leur Ingress.
-# Wave 0 pour openbao/ente-share, wave 1 pour l'Ingress principal : les hôtes
+# cluster, dont l'IP de pod 10.42.x.x est vue par Traefik) ; le partage public Ente, Vaultwarden et openbao ont leur Ingress.
+# Wave 0 pour openbao/ente-share/vaultwarden, wave 1 pour l'Ingress principal : les hôtes
 # retirés de ce dernier sont déjà servis par leur Ingress dédié.
 # Delete=false : supprimer l'Application ne supprime pas ces Ingress.
 # Cf. infra/serviceredirect/README.md.
@@ -80,10 +80,13 @@ spec:
                 name: nasv2
                 port:
                   number: 80
+    # Vaultwarden : seul /admin reste ici (local-only). Le reste (apps,
+    # extensions, coffre web) est public via l'Ingress `vaultwarden` ; la règle
+    # Host + PathPrefix(/admin), plus longue, l'emporte sur celle de `vaultwarden`.
     - host: vault.ffd.link
       http:
         paths:
-          - path: /
+          - path: /admin
             pathType: Prefix
             backend:
               service:
@@ -223,6 +226,38 @@ spec:
                 name: nasv2
                 port:
                   number: 9000
+  tls:
+    - hosts:
+        - '*.ffd.link'
+      secretName: ffd-link-tls
+---
+# Vaultwarden public (CrowdSec seulement) : apps mobiles, extensions et coffre
+# web utilisables sans NetBird. Les données sont chiffrées côté client, mais
+# l'hôte est exposé : désactiver les inscriptions (SIGNUPS_ALLOWED=false),
+# activer le 2FA sur les comptes. /admin reste local-only (homeserveringress).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vaultwarden
+  namespace: serviceredirect
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+    argocd.argoproj.io/sync-options: Delete=false
+    # CROWDSEC-OFF (temporaire, mise à jour CrowdSec) — valeur d'origine :
+    #   router.middlewares: traefik-crowdsec@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: vault.ffd.link
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: nasv2
+                port:
+                  number: 20080
   tls:
     - hosts:
         - '*.ffd.link'
