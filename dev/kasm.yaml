@@ -94,9 +94,38 @@ spec:
                   memory: 384Mi
                 limits:
                   memory: 1Gi
+            # Même problème que database/api : le preset `small` réserve
+            # 500m-1000m par conteneur + 500m par sidecar nginx (≈ 4,5 cœurs
+            # au total, dont 1,5 pour le seul pod guac → kube4, nœud 2 CPU, à
+            # 100 % de réservation). Le chart fusionne clé par clé : on ne
+            # surcharge que requests.cpu, les limites et la mémoire du preset
+            # restent (burst possible jusqu'à la limite).
+            proxy:
+              resources:
+                requests: {cpu: 50m}
+            manager:
+              resources:
+                requests: {cpu: 50m}
             guac:
+              resources:
+                requests: {cpu: 50m}
+              nginxSidecar:
+                resources:
+                  requests: {cpu: 10m}
               recordingData:
                 storageClassName: longhorn
+            rdpGateway:
+              resources:
+                requests: {cpu: 50m}
+              nginxSidecar:
+                resources:
+                  requests: {cpu: 10m}
+            rdpHttpsGateway:
+              resources:
+                requests: {cpu: 50m}
+              nginxSidecar:
+                resources:
+                  requests: {cpu: 10m}
           imagePullPolicy: IfNotPresent
     - repoURL: https://github.com/ekozan/agrocd-home.git
       targetRevision: main
