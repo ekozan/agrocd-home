@@ -1,0 +1,153 @@
+# Monitoring : kube-prometheus-stack (Prometheus + Grafana).
+#
+# Prometheus operator, Prometheus (rétention 15 j, PVC Longhorn 10 Gi),
+# node-exporter, kube-state-metrics, Grafana avec les dashboards par défaut
+# (nœuds, pods, namespaces). Règles par défaut conservées (les recording rules
+# alimentent les dashboards ; alertes visibles dans Prometheus/Grafana), mais
+# pas d'Alertmanager : à activer plus tard pour recevoir des notifications.
+#
+# Grafana : https://grafana.ffd.link (LAN + NetBird). Identifiants admin dans
+# OpenBao (cf. infra/monitoring/README.md).
+#
+# ⚠️ Nouveau dépôt Helm : ajouté à appproject.yaml, à réappliquer À LA MAIN
+# avant la sync (kubectl apply -f appproject.yaml).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: monitoring
+  namespace: argocd
+  annotations:
+    # Après external-secrets (wave 1) et le store OpenBao (wave 2).
+    argocd.argoproj.io/sync-wave: "15"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: homelab
+  destination:
+    server: "https://kubernetes.default.svc"
+    namespace: monitoring
+  sources:
+    - repoURL: https://prometheus-community.github.io/helm-charts
+      chart: kube-prometheus-stack
+      targetRevision: 93.3.0
+      helm:
+        releaseName: monitoring
+        valuesObject:
+          # Pas d'Alertmanager pour l'instant (stack minimale).
+          alertmanager:
+            enabled: false
+
+          defaultRules:
+            create: true
+            rules:
+              alertmanager: false
+              windows: false
+
+          prometheusOperator:
+            # Webhook désactivé : ses certificats sont générés par des Jobs
+            # hooks (patch du caBundle) → diff ArgoCD permanent / syncs bloquées.
+            admissionWebhooks:
+              enabled: false
+            tls:
+              enabled: false
+            resources:
+              requests: {cpu: 20m, memory: 64Mi}
+              limits: {memory: 256Mi}
+
+          prometheus:
+            prometheusSpec:
+              retention: 15d
+              retentionSize: 8GB
+              scrapeInterval: 30s
+              # Prend TOUS les ServiceMonitor/PodMonitor/PrometheusRule du
+              # cluster (pas seulement ceux portant le label release=monitoring) :
+              # Traefik, CNPG, CrowdSec… peuvent en créer.
+              serviceMonitorSelectorNilUsesHelmValues: false
+              podMonitorSelectorNilUsesHelmValues: false
+              ruleSelectorNilUsesHelmValues: false
+              probeSelectorNilUsesHelmValues: false
+              scrapeConfigSelectorNilUsesHelmValues: false
+              storageSpec:
+                volumeClaimTemplate:
+                  spec:
+                    storageClassName: longhorn
+                    accessModes: ["ReadWriteOnce"]
+                    resources:
+                      requests:
+                        storage: 10Gi
+              resources:
+                requests: {cpu: 100m, memory: 512Mi}
+                limits: {memory: 2Gi}
+
+          # k3s/RKE2 : etcd, scheduler, controller-manager et kube-proxy sont
+          # embarqués dans le binaire, sans Service à scraper → cibles « down »
+          # (les règles et dashboards associés sont désactivés avec).
+          kubeEtcd:
+            enabled: false
+          kubeScheduler:
+            enabled: false
+          kubeControllerManager:
+            enabled: false
+          kubeProxy:
+            enabled: false
+
+          windowsMonitoring:
+            enabled: false
+
+          kube-state-metrics:
+            resources:
+              requests: {cpu: 10m, memory: 64Mi}
+              limits: {memory: 256Mi}
+
+          prometheus-node-exporter:
+            resources:
+              requests: {cpu: 10m, memory: 32Mi}
+              limits: {memory: 128Mi}
+
+          grafana:
+            # Identifiants admin depuis OpenBao (ExternalSecret grafana-admin) :
+            # sinon le chart génère un mot de passe aléatoire à chaque rendu.
+            admin:
+              existingSecret: grafana-admin
+              userKey: admin-user
+              passwordKey: admin-password
+            # Dashboards provisionnés par ConfigMap : pas besoin de PVC.
+            persistence:
+              enabled: false
+            resources:
+              requests: {cpu: 20m, memory: 128Mi}
+              limits: {memory: 512Mi}
+            ingress:
+              enabled: true
+              ingressClassName: traefik
+              annotations:
+                # CROWDSEC-OFF (temporaire, mise à jour CrowdSec) — à rétablir :
+                #   traefik-crowdsec@kubernetescrd,traefik-local-only@kubernetescrd
+                traefik.ingress.kubernetes.io/router.middlewares: traefik-local-only@kubernetescrd
+              hosts:
+                - grafana.ffd.link
+              tls:
+                - secretName: ffd-link-tls
+                  hosts:
+                    - grafana.ffd.link
+            grafana.ini:
+              server:
+                root_url: https://grafana.ffd.link
+    - repoURL: https://github.com/ekozan/agrocd-home.git
+      targetRevision: HEAD
+      path: infra/monitoring
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+      # CRD du Prometheus operator trop volumineuses pour l'annotation
+      # last-applied (apply côté client) : « metadata.annotations: Too long ».
+      - ServerSideApply=true
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        maxDuration: 3m0s
+        factor: 2
