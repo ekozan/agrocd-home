@@ -1,0 +1,142 @@
+# Monitoring léger : VictoriaMetrics (victoria-metrics-k8s-stack).
+#
+# Plus sobre qu'un kube-prometheus-stack : VMSingle (stockage + requêtes, un seul
+# binaire), vmagent (scrape), node-exporter, kube-state-metrics, Grafana avec les
+# dashboards par défaut (nœuds, pods, namespaces). Pas d'Alertmanager ni de
+# vmalert (ni de règles) : à activer plus tard si besoin d'alertes.
+#
+# Grafana : https://grafana.ffd.link (LAN + NetBird). Identifiants admin dans
+# OpenBao (cf. infra/monitoring/README.md).
+#
+# ⚠️ Nouveau dépôt Helm : ajouté à appproject.yaml, à réappliquer À LA MAIN
+# avant la sync (kubectl apply -f appproject.yaml).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: monitoring
+  namespace: argocd
+  annotations:
+    # Après external-secrets (wave 1) et le store OpenBao (wave 2).
+    argocd.argoproj.io/sync-wave: "15"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: homelab
+  destination:
+    server: "https://kubernetes.default.svc"
+    namespace: monitoring
+  sources:
+    - repoURL: https://victoriametrics.github.io/helm-charts/
+      chart: victoria-metrics-k8s-stack
+      targetRevision: 0.98.1
+      helm:
+        releaseName: monitoring
+        valuesObject:
+          # Requis avec ArgoCD (releaseName) pour que les VMServiceScrape
+          # sélectionnent les bons Services.
+          argocdReleaseOverride: monitoring
+
+          victoria-metrics-operator:
+            # Webhook désactivé : son certificat auto-généré change à chaque
+            # rendu → diff ArgoCD permanent.
+            admissionWebhooks:
+              enabled: false
+            resources:
+              requests: {cpu: 20m, memory: 64Mi}
+              limits: {memory: 256Mi}
+
+          vmsingle:
+            spec:
+              retentionPeriod: "30d"
+              storage:
+                storageClassName: longhorn
+                resources:
+                  requests:
+                    storage: 10Gi
+              resources:
+                requests: {cpu: 50m, memory: 256Mi}
+                limits: {memory: 1Gi}
+
+          vmagent:
+            spec:
+              scrapeInterval: 30s
+              resources:
+                requests: {cpu: 20m, memory: 64Mi}
+                limits: {memory: 512Mi}
+
+          # Pas d'alerting pour l'instant (stack minimale).
+          alertmanager:
+            enabled: false
+          vmalert:
+            enabled: false
+          defaultRules:
+            enabled: false
+
+          # k3s/RKE2 : etcd, scheduler, controller-manager et kube-proxy sont
+          # embarqués dans le binaire, sans Service à scraper → cibles « down ».
+          kubeEtcd:
+            enabled: false
+          kubeScheduler:
+            enabled: false
+          kubeControllerManager:
+            enabled: false
+          kubeProxy:
+            enabled: false
+
+          kube-state-metrics:
+            resources:
+              requests: {cpu: 10m, memory: 64Mi}
+              limits: {memory: 256Mi}
+
+          prometheus-node-exporter:
+            resources:
+              requests: {cpu: 10m, memory: 32Mi}
+              limits: {memory: 128Mi}
+
+          grafana:
+            # Identifiants admin depuis OpenBao (ExternalSecret grafana-admin) :
+            # sinon le chart génère un mot de passe aléatoire à chaque rendu.
+            admin:
+              existingSecret: grafana-admin
+              userKey: admin-user
+              passwordKey: admin-password
+            # Dashboards provisionnés par ConfigMap : pas besoin de PVC.
+            persistence:
+              enabled: false
+            resources:
+              requests: {cpu: 20m, memory: 128Mi}
+              limits: {memory: 512Mi}
+            ingress:
+              enabled: true
+              ingressClassName: traefik
+              annotations:
+                # CROWDSEC-OFF (temporaire, mise à jour CrowdSec) — à rétablir :
+                #   traefik-crowdsec@kubernetescrd,traefik-local-only@kubernetescrd
+                traefik.ingress.kubernetes.io/router.middlewares: traefik-local-only@kubernetescrd
+              hosts:
+                - grafana.ffd.link
+              tls:
+                - secretName: ffd-link-tls
+                  hosts:
+                    - grafana.ffd.link
+            grafana.ini:
+              server:
+                root_url: https://grafana.ffd.link
+    - repoURL: https://github.com/ekozan/agrocd-home.git
+      targetRevision: HEAD
+      path: infra/monitoring
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+      # CRD du VictoriaMetrics operator trop volumineuses pour
+      # l'annotation last-applied (apply côté client).
+      - ServerSideApply=true
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        maxDuration: 3m0s
+        factor: 2
