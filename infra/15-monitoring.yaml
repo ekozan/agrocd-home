@@ -51,8 +51,13 @@ spec:
             tls:
               enabled: false
             resources:
-              requests: {cpu: 20m, memory: 64Mi}
+              requests: {cpu: 5m, memory: 64Mi}
               limits: {memory: 256Mi}
+            # Sidecar config-reloader injecté dans le pod Prometheus.
+            prometheusConfigReloader:
+              resources:
+                requests: {cpu: 5m, memory: 16Mi}
+                limits: {memory: 64Mi}
 
           prometheus:
             prometheusSpec:
@@ -75,8 +80,10 @@ spec:
                     resources:
                       requests:
                         storage: 10Gi
+              # Request CPU volontairement basse (nœud saturé en réservations) :
+              # Prometheus peut burster au-delà, pas de limite CPU.
               resources:
-                requests: {cpu: 100m, memory: 512Mi}
+                requests: {cpu: 25m, memory: 512Mi}
                 limits: {memory: 2Gi}
 
           # k3s/RKE2 : etcd, scheduler, controller-manager et kube-proxy sont
@@ -96,12 +103,12 @@ spec:
 
           kube-state-metrics:
             resources:
-              requests: {cpu: 10m, memory: 64Mi}
+              requests: {cpu: 5m, memory: 64Mi}
               limits: {memory: 256Mi}
 
           prometheus-node-exporter:
             resources:
-              requests: {cpu: 10m, memory: 32Mi}
+              requests: {cpu: 5m, memory: 32Mi}
               limits: {memory: 128Mi}
 
           grafana:
@@ -115,8 +122,13 @@ spec:
             persistence:
               enabled: false
             resources:
-              requests: {cpu: 20m, memory: 128Mi}
+              requests: {cpu: 10m, memory: 128Mi}
               limits: {memory: 512Mi}
+            # Sidecars de provisioning (dashboards / datasources).
+            sidecar:
+              resources:
+                requests: {cpu: 5m, memory: 32Mi}
+                limits: {memory: 128Mi}
             ingress:
               enabled: true
               ingressClassName: traefik
