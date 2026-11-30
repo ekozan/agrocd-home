@@ -1,0 +1,31 @@
+# SimpleLogin — alias e-mail anonymes sur @ffd.link (UI : https://sl.ffd.link).
+# Cf. infra/simplelogin/README.md (prérequis OpenBao, Zitadel, DNS, NAT port 25).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: simplelogin
+  namespace: argocd
+  annotations:
+    # Après pg-main (wave 4) et les network-policies (wave 8) : base
+    # `simplelogin`, CA `pg-main-ca` et ExternalSecrets (store OpenBao, wave 2).
+    argocd.argoproj.io/sync-wave: "15"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: homelab
+
+  source:
+    repoURL: https://github.com/ekozan/agrocd-home.git
+    targetRevision: HEAD
+    path: ./infra/simplelogin
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: simplelogin
+
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+    automated:
+      prune: true
+      selfHeal: true

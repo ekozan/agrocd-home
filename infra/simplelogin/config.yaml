@@ -1,0 +1,40 @@
+# Configuration commune aux 3 processus SimpleLogin (web, email-handler,
+# job-runner). Options : https://github.com/simple-login/app/blob/master/example.env
+# Les secrets (FLASK_SECRET, OIDC_*) viennent du Secret simplelogin-app ; DB_URI
+# est construit dans chaque conteneur à partir du Secret simplelogin-db.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: simplelogin-config
+  namespace: simplelogin
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+data:
+  URL: "https://sl.ffd.link"
+  # Domaine des alias : xxx@ffd.link (MX ffd.link → mx.ffd.link → Postfix)
+  EMAIL_DOMAIN: "ffd.link"
+  SUPPORT_EMAIL: "support@ffd.link"
+  SUPPORT_NAME: "SimpleLogin FFD"
+  # MX annoncés aux utilisateurs pour leurs domaines personnalisés
+  EMAIL_SERVERS_WITH_PRIORITY: '[(10, "mx.ffd.link.")]'
+  # Envoi via le Postfix du namespace (qui relaie vers le smarthost)
+  POSTFIX_SERVER: "simplelogin-postfix.simplelogin.svc.cluster.local"
+  POSTFIX_PORT: "25"
+  DKIM_PRIVATE_KEY_PATH: "/dkim/dkim.key"
+  # Instance privée : pas de suffixe aléatoire imposé, pas d'e-mails d'onboarding
+  DISABLE_ALIAS_SUFFIX: "1"
+  DISABLE_ONBOARDING: "true"
+  # Inscriptions fermées (bloque aussi la création de compte via OIDC).
+  # Pour créer le 1er compte : voir README.md § Premier compte.
+  DISABLE_REGISTRATION: "1"
+  # Uploads (avatars, imports CSV) sur PVC partagé web/job-runner plutôt que S3
+  LOCAL_FILE_UPLOAD: "1"
+  NAMESERVERS: "1.1.1.1"
+  ALLOWED_REDIRECT_DOMAINS: "[]"
+  # Désactive New Relic (défaut) — pas de métriques exportées
+  METRICS_BACKENDS: ""
+  # ── Connexion via Zitadel (OIDC) ──────────────────────────────────────────
+  OIDC_WELL_KNOWN_URL: "https://idp.ffd.link/.well-known/openid-configuration"
+  OIDC_SCOPES: "openid email profile"
+  OIDC_NAME_FIELD: "name"
+  CONNECT_WITH_OIDC_ICON: "fa-key"

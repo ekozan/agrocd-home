@@ -1,0 +1,153 @@
+# Postfix (MX de ffd.link) — image simplelogin/postfix (configurée par env).
+#   Entrant  : Internet :25 → LoadBalancer MetalLB → Postfix → lookups pgsql
+#              (alias/domaines) → email-handler :20381.
+#   Sortant  : email-handler/job-runner → Postfix :25 → smarthost (RELAY_*).
+# TLS : certificat wildcard ffd-link-tls (répliqué dans tous les namespaces),
+# donc pas de Certbot dans le conteneur.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: simplelogin-postfix-spool
+  namespace: simplelogin
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: simplelogin-postfix
+  namespace: simplelogin
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: simplelogin-postfix
+  template:
+    metadata:
+      labels:
+        app: simplelogin-postfix
+    spec:
+      containers:
+        - name: postfix
+          image: simplelogin/postfix:4.4.0
+          ports:
+            - containerPort: 25
+              name: smtp
+          envFrom:
+            # RELAY_HOST, RELAY_PORT, RELAY_HOST_USERNAME, RELAY_HOST_PASSWORD
+            - secretRef:
+                name: simplelogin-relay
+          env:
+            - name: SIMPLELOGIN_COMPATIBILITY_MODE
+              value: "v4"
+            - name: ALIASES_DEFAULT_DOMAIN
+              value: "ffd.link"
+            - name: POSTFIX_FQDN
+              value: "mx.ffd.link"
+            - name: EMAIL_HANDLER_HOST
+              value: "simplelogin-email-handler.simplelogin.svc.cluster.local"
+            # Lookups pgsql sans TLS (le client pgsql de Postfix ne gère pas
+            # verify-full ici) : trafic intra-cluster, pg_hba CNPG l'accepte.
+            - name: DB_HOST
+              value: "pg-main-rw.database.svc.cluster.local"
+            - name: DB_NAME
+              value: "simplelogin"
+            - name: DB_USER
+              value: "simplelogin"
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: simplelogin-db
+                  key: password
+            - name: TLS_CERT_FILE
+              value: "/certs/tls.crt"
+            - name: TLS_KEY_FILE
+              value: "/certs/tls.key"
+            # ⚠️ Anti open-relay : seuls les pods du cluster peuvent relayer.
+            # Le Service LoadBalancer est en externalTrafficPolicy=Local, donc
+            # l'IP source réelle des MTA externes est préservée (≠ 10.42/16).
+            - name: MYNETWORKS
+              value: "127.0.0.0/8 10.42.0.0/16"
+          volumeMounts:
+            - name: certs
+              mountPath: /certs
+              readOnly: true
+            - name: spool
+              mountPath: /var/spool/postfix
+              subPath: spool
+            - name: spool
+              mountPath: /var/lib/postfix
+              subPath: lib
+          readinessProbe:
+            tcpSocket:
+              port: 25
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          livenessProbe:
+            tcpSocket:
+              port: 25
+            initialDelaySeconds: 60
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+      volumes:
+        - name: certs
+          secret:
+            secretName: ffd-link-tls
+        - name: spool
+          persistentVolumeClaim:
+            claimName: simplelogin-postfix-spool
+---
+# Service interne : POSTFIX_SERVER des pods SimpleLogin (envoi sortant).
+apiVersion: v1
+kind: Service
+metadata:
+  name: simplelogin-postfix
+  namespace: simplelogin
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  selector:
+    app: simplelogin-postfix
+  ports:
+    - name: smtp
+      port: 25
+      targetPort: 25
+---
+# Service LoadBalancer (MetalLB) — SMTP entrant public (MX mx.ffd.link).
+# Rediriger le port 25/TCP du routeur (NAT) vers l'IP attribuée ici.
+# externalTrafficPolicy=Local : préserve l'IP source (anti open-relay, RBL,
+# SPF). Pour figer l'IP : décommenter l'annotation MetalLB.
+apiVersion: v1
+kind: Service
+metadata:
+  name: simplelogin-smtp
+  namespace: simplelogin
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    # metallb.universe.tf/loadBalancerIPs: "10.10.x.y"
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Local
+  selector:
+    app: simplelogin-postfix
+  ports:
+    - name: smtp
+      port: 25
+      targetPort: 25
+      protocol: TCP
