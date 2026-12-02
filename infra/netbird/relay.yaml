@@ -34,6 +34,14 @@ spec:
               value: ":33080"
             - name: NB_LOG_LEVEL
               value: info
+            # STUN embarqué (remplace coturn) : sans lui, les pairs ne
+            # découvrent pas leur adresse publique → tout passe par le relais.
+            - name: NB_ENABLE_STUN
+              value: "true"
+            - name: NB_STUN_PORTS
+              value: "3478"
+            - name: NB_STUN_LOG_LEVEL
+              value: info
             - name: NB_AUTH_SECRET
               valueFrom:
                 secretKeyRef:
@@ -46,6 +54,9 @@ spec:
             - name: metrics
               containerPort: 9090
               protocol: TCP
+            - name: stun
+              containerPort: 3478
+              protocol: UDP
           livenessProbe:
             tcpSocket:
               port: http
@@ -79,3 +90,27 @@ spec:
       port: 33080
       targetPort: http
       protocol: TCP
+---
+# STUN (UDP 3478), exposé en direct : le serveur doit voir l'IP source réelle
+# du client (externalTrafficPolicy: Local), un proxy UDP (Traefik) renverrait
+# la mauvaise adresse. Port forward OPNsense UDP 3478 → IP de ce Service
+# (cf. README, § STUN).
+apiVersion: v1
+kind: Service
+metadata:
+  name: netbird-relay-stun
+  namespace: netbird
+  labels:
+    app.kubernetes.io/name: netbird-relay
+    app.kubernetes.io/instance: netbird
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Local
+  selector:
+    app.kubernetes.io/name: netbird-relay
+    app.kubernetes.io/instance: netbird
+  ports:
+    - name: stun
+      port: 3478
+      targetPort: stun
+      protocol: UDP

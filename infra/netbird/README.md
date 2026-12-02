@@ -59,7 +59,6 @@ grep -q '{{' <<<"$CFG" && echo "STOP : ConfigMap déjà migrée"
 bao kv put -mount=kv kubernetes/netbird/server \
   datastore_encryption_key="$(jq -r .DataStoreEncryptionKey <<<"$CFG")" \
   idp_service_user_secret="$(jq -r .IdpManagerConfig.ClientConfig.ClientSecret <<<"$CFG")" \
-  turn_server_password="$(jq -r '.TURNConfig.Turns[0].Password' <<<"$CFG")" \
   relay_password="$(sec relayPassword)" \
   idp_client_id="$(sec idpClientID)"
 ```
@@ -97,6 +96,23 @@ Un wildcard `*.ffd.link` existant couvre déjà ces noms **tant que**
 le 443 arrive déjà sur Traefik. Le client NetBird embarqué dans le proxy joint
 Signal et le relay via `netbird.ffd.link` : le hairpin NAT (ou un split DNS)
 doit fonctionner depuis le cluster.
+
+### STUN (UDP 3478)
+
+Le relais embarque un serveur STUN (`NB_ENABLE_STUN`) qui remplace coturn : les
+pairs y découvrent leur adresse publique pour se connecter **en direct**. Sans
+lui (`Checking...` dans `netbird status -d`), tout passe par le relais.
+
+1. Le Service `netbird-relay-stun` (`relay.yaml`) reçoit une IP LoadBalancer :
+   `kubectl -n netbird get svc netbird-relay-stun`.
+2. OPNsense : port forward **UDP 3478** (WAN) → cette IP, port 3478.
+3. DNS : `netbird.ffd.link` pointe déjà vers l'IP publique (`management.json`
+   : `stun:netbird.ffd.link:3478`). Plus de `turn.ffd.link` ni de `TURNConfig`.
+4. Vérifier : `netbird status -d` doit afficher le STUN `Available`, et les
+   pairs passer de `Relayed` à `P2P` quand c'est possible.
+
+Pas de plage UDP de relais (49152-65535) à ouvrir : le relais TURN est assuré
+par `rels://netbird.ffd.link:443/relay`.
 
 ### 4. Zitadel (SSO des services du proxy)
 
