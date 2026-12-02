@@ -93,8 +93,9 @@ spec:
 ---
 # STUN (UDP 3478), exposé en direct : le serveur doit voir l'IP source réelle
 # du client (externalTrafficPolicy: Local), un proxy UDP (Traefik) renverrait
-# la mauvaise adresse. Port forward OPNsense UDP 3478 → IP de ce Service
-# (cf. README, § STUN).
+# la mauvaise adresse. Double pile : netbird.ffd.link (CNAME home.ffd.link) a
+# un AAAA et les clients IPv6 tentent le STUN en IPv6. Port forwards OPNsense
+# UDP 3478 → IPv4 et IPv6 de ce Service (cf. README, § STUN).
 apiVersion: v1
 kind: Service
 metadata:
@@ -106,6 +107,10 @@ metadata:
 spec:
   type: LoadBalancer
   externalTrafficPolicy: Local
+  ipFamilyPolicy: PreferDualStack
+  ipFamilies:
+    - IPv4
+    - IPv6
   selector:
     app.kubernetes.io/name: netbird-relay
     app.kubernetes.io/instance: netbird

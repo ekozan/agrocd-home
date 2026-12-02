@@ -122,6 +122,17 @@ lui (`Checking...` dans `netbird status -d`), tout passe par le relais.
    intercepte les IP LoadBalancer en local) : sans conséquence, ils se
    connectent en P2P par leur adresse LAN.
 
+   Le groupe doit aussi contenir `home.ffd.link` : `netbird.ffd.link` est un
+   CNAME vers `home.ffd.link`, et macOS résout la cible du CNAME à part (sinon
+   `HomeDns` → `10.100.0.1`).
+
+   **IPv6** : `home.ffd.link` a un AAAA (adresse WAN de l'OPNsense) et les
+   clients IPv6 tentent le STUN en IPv6. Le Service `netbird-relay-stun` est en
+   double pile (`PreferDualStack`) ; sur l'OPNsense, port forward WAN **UDP,
+   destination `[AAAA de home.ffd.link]` port 3478 → IPv6 du Service** (`kubectl
+   -n netbird get svc netbird-relay-stun -o jsonpath='{.status.loadBalancer.ingress}'`),
+   même principe qu'en IPv4.
+
    Plus de `turn.ffd.link` ni de `TURNConfig`.
 4. Vérifier : `netbird status -d` doit afficher le STUN `Available`, et les
    pairs passer de `Relayed` à `P2P` quand c'est possible.
