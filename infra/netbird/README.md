@@ -2,8 +2,8 @@
 
 | Composant | URL | Image |
 |-----------|-----|-------|
-| Dashboard, API, management, signal, relay | `https://netbird.ffd.link` | `netbirdio/{management,signal,relay}:0.81.2`, `netbirdio/dashboard:v2.95.0` |
-| Reverse proxy NetBird | `https://*.proxy.ffd.link` | `netbirdio/reverse-proxy:0.81.2` |
+| Dashboard, API, management, signal, relay | `https://netbird.ffd.link` | `netbirdio/{management,signal,relay}:0.84.0`, `netbirdio/dashboard:v2.100.0` |
+| Reverse proxy NetBird | `https://*.proxy.ffd.link` | `netbirdio/reverse-proxy:0.84.0` |
 
 Déployé par l'Application ArgoCD `netbird` (`infra/13-netbird.yaml`, sync-wave 13),
 en manifests bruts (ex-chart `totmicro/netbird` 1.8.2, plus publié depuis
@@ -106,8 +106,34 @@ lui (`Checking...` dans `netbird status -d`), tout passe par le relais.
 1. Le Service `netbird-relay-stun` (`relay.yaml`) reçoit une IP LoadBalancer :
    `kubectl -n netbird get svc netbird-relay-stun`.
 2. OPNsense : port forward **UDP 3478** (WAN) → cette IP, port 3478.
-3. DNS : `netbird.ffd.link` pointe déjà vers l'IP publique (`management.json`
-   : `stun:netbird.ffd.link:3478`). Plus de `turn.ffd.link` ni de `TURNConfig`.
+3. DNS : le split DNS (Unbound, wildcard `*.ffd.link` → `10.100.0.1`) envoie
+   `netbird.ffd.link` vers Traefik, qui n'écoute pas en UDP 3478 → STUN bloqué
+   en `Checking...`, y compris pour les pairs distants qui utilisent le DNS de
+   la maison (groupe `HomeDns`). Pas d'override possible dans Unbound : le
+   wildcard est une zone `redirect` et Unbound refuse de démarrer (« local-data
+   in redirect zone must reside at top of zone »).
+
+   Solution : groupe de nameservers NetBird (dashboard → DNS → Nameservers)
+   `Google DNS`, match domain `netbird.ffd.link` → `8.8.8.8`, `8.8.4.4`,
+   groupe `All`. Plus spécifique que `HomeDns` (`ALL`), il fait résoudre
+   `netbird.ffd.link` en IP publique par tous les clients NetBird. Les pairs du
+   LAN passent par le NAT reflection des port forwards WAN 443 et UDP 3478
+   (à garder activé). Les nœuds du cluster restent en `Checking...` (kube-proxy
+   intercepte les IP LoadBalancer en local) : sans conséquence, ils se
+   connectent en P2P par leur adresse LAN.
+
+   Le groupe doit aussi contenir `home.ffd.link` : `netbird.ffd.link` est un
+   CNAME vers `home.ffd.link`, et macOS résout la cible du CNAME à part (sinon
+   `HomeDns` → `10.100.0.1`).
+
+   **IPv6** : `home.ffd.link` a un AAAA (adresse WAN de l'OPNsense) et les
+   clients IPv6 tentent le STUN en IPv6. Le Service `netbird-relay-stun` est en
+   double pile (`PreferDualStack`) ; sur l'OPNsense, port forward WAN **UDP,
+   destination `[AAAA de home.ffd.link]` port 3478 → IPv6 du Service** (`kubectl
+   -n netbird get svc netbird-relay-stun -o jsonpath='{.status.loadBalancer.ingress}'`),
+   même principe qu'en IPv4.
+
+   Plus de `turn.ffd.link` ni de `TURNConfig`.
 4. Vérifier : `netbird status -d` doit afficher le STUN `Available`, et les
    pairs passer de `Relayed` à `P2P` quand c'est possible.
 
