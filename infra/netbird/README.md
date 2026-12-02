@@ -2,8 +2,8 @@
 
 | Composant | URL | Image |
 |-----------|-----|-------|
-| Dashboard, API, management, signal, relay | `https://netbird.ffd.link` | `netbirdio/{management,signal,relay}:0.81.2`, `netbirdio/dashboard:v2.95.0` |
-| Reverse proxy NetBird | `https://*.proxy.ffd.link` | `netbirdio/reverse-proxy:0.81.2` |
+| Dashboard, API, management, signal, relay | `https://netbird.ffd.link` | `netbirdio/{management,signal,relay}:0.84.0`, `netbirdio/dashboard:v2.100.0` |
+| Reverse proxy NetBird | `https://*.proxy.ffd.link` | `netbirdio/reverse-proxy:0.84.0` |
 
 Déployé par l'Application ArgoCD `netbird` (`infra/13-netbird.yaml`, sync-wave 13),
 en manifests bruts (ex-chart `totmicro/netbird` 1.8.2, plus publié depuis
@@ -106,8 +106,16 @@ lui (`Checking...` dans `netbird status -d`), tout passe par le relais.
 1. Le Service `netbird-relay-stun` (`relay.yaml`) reçoit une IP LoadBalancer :
    `kubectl -n netbird get svc netbird-relay-stun`.
 2. OPNsense : port forward **UDP 3478** (WAN) → cette IP, port 3478.
-3. DNS : `netbird.ffd.link` pointe déjà vers l'IP publique (`management.json`
-   : `stun:netbird.ffd.link:3478`). Plus de `turn.ffd.link` ni de `TURNConfig`.
+3. DNS (`management.json` : `stun:stun.ffd.link:3478`). Nom dédié : sur le
+   LAN, le split DNS envoie `netbird.ffd.link` vers Traefik (`10.100.0.1`),
+   qui n'écoute pas en UDP 3478 → STUN bloqué en `Checking...`.
+
+   | Où | Enregistrement |
+   |----|----------------|
+   | DNS public | `A stun.ffd.link` → IP publique |
+   | Unbound (OPNsense) | override `stun.ffd.link` → `10.100.0.5` (IP du Service) |
+
+   Plus de `turn.ffd.link` ni de `TURNConfig`.
 4. Vérifier : `netbird status -d` doit afficher le STUN `Available`, et les
    pairs passer de `Relayed` à `P2P` quand c'est possible.
 
