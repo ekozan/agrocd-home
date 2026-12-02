@@ -106,16 +106,15 @@ lui (`Checking...` dans `netbird status -d`), tout passe par le relais.
 1. Le Service `netbird-relay-stun` (`relay.yaml`) reçoit une IP LoadBalancer :
    `kubectl -n netbird get svc netbird-relay-stun`.
 2. OPNsense : port forward **UDP 3478** (WAN) → cette IP, port 3478.
-3. DNS (`management.json` : `stun:stun.ffd.link:3478`). Nom dédié : sur le
-   LAN, le split DNS envoie `netbird.ffd.link` vers Traefik (`10.100.0.1`),
-   qui n'écoute pas en UDP 3478 → STUN bloqué en `Checking...`.
-
-   | Où | Enregistrement |
-   |----|----------------|
-   | DNS public | `A stun.ffd.link` → IP publique |
-   | Unbound (OPNsense) | override `stun.ffd.link` → `10.100.0.5` (IP du Service) |
-
-   Plus de `turn.ffd.link` ni de `TURNConfig`.
+3. LAN : le split DNS (Unbound, wildcard `*.ffd.link` → `10.100.0.1`) envoie
+   `netbird.ffd.link` vers Traefik, qui n'écoute pas en UDP 3478 (STUN bloqué
+   en `Checking...`). Pas d'override `stun.ffd.link` possible dans l'UI : le
+   wildcard est une zone `redirect` et Unbound refuse de démarrer
+   (« local-data in redirect zone must reside at top of zone »). À la place,
+   OPNsense : port forward sur chaque interface interne (LAN, VLANs) **UDP,
+   destination `10.100.0.1` port 3478 → `10.100.0.5` port 3478**. Sans effet
+   pour les nœuds du cluster (kube-proxy intercepte l'IP LoadBalancer en
+   local), qui n'en ont pas besoin. Plus de `turn.ffd.link` ni de `TURNConfig`.
 4. Vérifier : `netbird status -d` doit afficher le STUN `Available`, et les
    pairs passer de `Relayed` à `P2P` quand c'est possible.
 

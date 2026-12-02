@@ -28,7 +28,7 @@ data:
       "Stuns": [
         {
           "Proto": "udp",
-          "URI": "stun:stun.ffd.link:3478",
+          "URI": "stun:netbird.ffd.link:3478",
           "Username": "",
           "Password": ""
         }
@@ -159,7 +159,7 @@ spec:
     metadata:
       annotations:
         # À incrémenter après toute modification de la ConfigMap ci-dessus.
-        netbird.ffd.link/config-revision: "3"
+        netbird.ffd.link/config-revision: "2"
       labels:
         app.kubernetes.io/name: netbird-management
         app.kubernetes.io/instance: netbird
