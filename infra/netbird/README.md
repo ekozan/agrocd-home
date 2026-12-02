@@ -106,15 +106,23 @@ lui (`Checking...` dans `netbird status -d`), tout passe par le relais.
 1. Le Service `netbird-relay-stun` (`relay.yaml`) reçoit une IP LoadBalancer :
    `kubectl -n netbird get svc netbird-relay-stun`.
 2. OPNsense : port forward **UDP 3478** (WAN) → cette IP, port 3478.
-3. LAN : le split DNS (Unbound, wildcard `*.ffd.link` → `10.100.0.1`) envoie
-   `netbird.ffd.link` vers Traefik, qui n'écoute pas en UDP 3478 (STUN bloqué
-   en `Checking...`). Pas d'override `stun.ffd.link` possible dans l'UI : le
-   wildcard est une zone `redirect` et Unbound refuse de démarrer
-   (« local-data in redirect zone must reside at top of zone »). À la place,
-   OPNsense : port forward sur chaque interface interne (LAN, VLANs) **UDP,
-   destination `10.100.0.1` port 3478 → `10.100.0.5` port 3478**. Sans effet
-   pour les nœuds du cluster (kube-proxy intercepte l'IP LoadBalancer en
-   local), qui n'en ont pas besoin. Plus de `turn.ffd.link` ni de `TURNConfig`.
+3. DNS : le split DNS (Unbound, wildcard `*.ffd.link` → `10.100.0.1`) envoie
+   `netbird.ffd.link` vers Traefik, qui n'écoute pas en UDP 3478 → STUN bloqué
+   en `Checking...`, y compris pour les pairs distants qui utilisent le DNS de
+   la maison (groupe `HomeDns`). Pas d'override possible dans Unbound : le
+   wildcard est une zone `redirect` et Unbound refuse de démarrer (« local-data
+   in redirect zone must reside at top of zone »).
+
+   Solution : groupe de nameservers NetBird (dashboard → DNS → Nameservers)
+   `Google DNS`, match domain `netbird.ffd.link` → `8.8.8.8`, `8.8.4.4`,
+   groupe `All`. Plus spécifique que `HomeDns` (`ALL`), il fait résoudre
+   `netbird.ffd.link` en IP publique par tous les clients NetBird. Les pairs du
+   LAN passent par le NAT reflection des port forwards WAN 443 et UDP 3478
+   (à garder activé). Les nœuds du cluster restent en `Checking...` (kube-proxy
+   intercepte les IP LoadBalancer en local) : sans conséquence, ils se
+   connectent en P2P par leur adresse LAN.
+
+   Plus de `turn.ffd.link` ni de `TURNConfig`.
 4. Vérifier : `netbird status -d` doit afficher le STUN `Available`, et les
    pairs passer de `Relayed` à `P2P` quand c'est possible.
 
