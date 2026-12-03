@@ -99,8 +99,6 @@ COMMON_ARGS="--disable traefik,servicelb \
 > 30000-32767 n'est joignable depuis le réseau (UFW ne peut pas les filtrer).
 > Les IP MetalLB ne sont pas concernées. Les **deux** familles doivent être
 > listées : une famille absente de la liste signifie « toutes les adresses ».
-> Détails et migration d'un cluster existant :
-> [`hardening.md` § NodePorts](hardening.md#3-nodeports--trois-niveaux).
 
 Premier master (initialise etcd embarqué) :
 
