@@ -37,7 +37,9 @@ Zitadel…) **n'est plus à installer à la main** : voir le [README](../README.
 |---------|--------|--------|
 | Pare-feu / routeur BGP | OPNsense (plugin `os-frr`), `10.5.0.1` | confirmé par `init/01-crowdsec.yaml` |
 | Réseaux LAN autorisés | `10.10.0.0/16`, `10.5.0.0/16` | confirmé (middleware `local-only`) |
-| Nœuds | `kube1`, `kube2` (anciennement `10.10.0.130` / `10.10.0.131`) | À VÉRIFIER |
+| Nœuds (`10.5.0.0/24`, passerelle `10.5.0.1`) | masters `kube1` `10.5.0.80`, `kube3` `10.5.0.158`, `kube4` `10.5.0.82` ; agent `kube5` `10.5.0.85` | confirmé (`kubectl get nodes`, 03/12/2026) |
+| IPv6 du LAN | `2a01:e0a:9dd:4f83::/64` (fin d'adresse = dernier octet IPv4, ex. `::85`) | confirmé sur kube5 |
+| Version k3s | `v1.31.14+k3s1` (**hors support** : prévoir la montée de version, une mineure à la fois) | confirmé |
 | ASN pare-feu / MetalLB | `65000` / `65002` | À VÉRIFIER |
 | Pool MetalLB | `10.99.0.0/24`, `fc00:99::/32` | À VÉRIFIER |
 | Pod CIDR | `10.42.0.0/16`, `2001:cafe:42:0::/56` | À VÉRIFIER |
@@ -88,7 +90,7 @@ Choisir une version k3s **encore supportée** (l'ancienne doc figeait
 `v1.30.7+k3s1`, fin de support) et la même sur tous les nœuds.
 
 ```bash
-K3S_VERSION="v1.xx.y+k3s1"   # À VÉRIFIER : version actuellement en place
+K3S_VERSION="v1.31.14+k3s1"  # version du cluster au 03/12/2026
 COMMON_ARGS="--disable traefik,servicelb \
   --cluster-cidr=10.42.0.0/16,2001:cafe:42:0::/56 \
   --service-cidr=10.43.0.0/16,2001:cafe:42:1::/112 \
@@ -114,7 +116,7 @@ premier nœud) :
 ```bash
 curl -sfL https://get.k3s.io | K3S_KUBECONFIG_MODE="644" \
   INSTALL_K3S_VERSION="$K3S_VERSION" K3S_TOKEN="$TOKEN" \
-  sh -s - server --server https://kube1:6443 $COMMON_ARGS
+  sh -s - server --server https://10.5.0.80:6443 $COMMON_ARGS
 ```
 
 > `--cluster-init` ne doit être passé **qu'au premier** nœud ; les suivants
@@ -268,7 +270,7 @@ metadata:
 spec:
   myASN: 65002            # À VÉRIFIER
   peerASN: 65000          # À VÉRIFIER
-  peerAddress: 10.10.0.1  # À VÉRIFIER : IP de l'OPNsense sur le VLAN des nœuds
+  peerAddress: 10.5.0.1   # OPNsense (passerelle des nœuds)
   bfdProfile: std
   # Ne PAS fixer routerID : chaque speaker doit utiliser l'IP de son nœud.
   # L'ancienne config avait router-id = IP du pare-feu → session BGP/BFD KO.
@@ -295,7 +297,7 @@ spec:
 
 ```
 router bgp 65000
- bgp router-id 10.10.0.1
+ bgp router-id 10.5.0.1
  no bgp ebgp-requires-policy
  neighbor metallb peer-group
  neighbor metallb remote-as 65002
