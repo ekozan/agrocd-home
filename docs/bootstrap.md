@@ -81,6 +81,28 @@ besoin) pour que les processus déjà en échec réessaient.
 
 ---
 
+## Ajouter un nœud : script interactif
+
+Sur le **nouveau** nœud (Ubuntu), en une commande :
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ekozan/agrocd-home/main/scripts/k3s-join.sh | sudo bash
+```
+
+Le script demande le token (`sudo cat /var/lib/rancher/k3s/server/token` sur
+un master), propose les IPv4/IPv6 de la machine (adresses IPv6 temporaires
+écartées), le rôle (agent ou master), le master à contacter et la version k3s,
+affiche un récapitulatif, puis seulement après confirmation : paquets
+Longhorn, inotify, `config.yaml` + `registries.yaml` (cache Zot), installation
+de k3s à la même version que le cluster. Ensuite : voisin BGP sur l'OPNsense et
+IP ajoutée à `--nodes` d'UFW sur tous les nœuds (rappelés en fin de script).
+
+> `curl | sudo bash` exécute en root ce qui est sur `main` : quiconque peut
+> pousser sur `main` peut exécuter du code sur le nouveau nœud. Pour figer la
+> version exécutée, remplacer `main` par un SHA de commit dans l'URL.
+
+Le détail manuel des étapes suit.
+
 ## 2. Installation k3s
 
 Traefik et ServiceLB (klipper) sont désactivés : Traefik 3 est déployé par
