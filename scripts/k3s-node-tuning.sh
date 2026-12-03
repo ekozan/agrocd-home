@@ -20,6 +20,13 @@
 #    Ports requis entre nœuds : 5001/tcp (P2P) et 6443/tcp
 #    (cf. scripts/ufw-k3s-node.sh).
 #
+#    + Cache persistant Zot sur le NAS (--cache URL, défaut ci-dessous) :
+#    chaque registre reçoit l'endpoint Zot avec un préfixe
+#    (`docker.io/library/nginx` → `<zot>/docker.io/library/nginx`), Zot
+#    télécharge à la demande chez l'amont correspondant. Ordre de recherche
+#    de containerd : autres nœuds (Spegel) → Zot → registre d'origine (secours
+#    si le NAS est indisponible). Config Zot attendue : docs/bootstrap.md.
+#
 # Par défaut le script est en DRY-RUN : il affiche ce qu'il ferait.
 #
 # Exemples :
@@ -27,6 +34,8 @@
 #   sudo ./k3s-node-tuning.sh --apply                  # écrit, sans redémarrer k3s
 #   sudo ./k3s-node-tuning.sh --apply --restart        # + redémarre k3s
 #   sudo ./k3s-node-tuning.sh --apply --only inotify   # sysctl seulement
+#   sudo ./k3s-node-tuning.sh --apply --no-cache       # Spegel seul, sans Zot
+#   sudo ./k3s-node-tuning.sh --apply --role server    # avant l'installation de k3s
 # =============================================================================
 
 set -euo pipefail
@@ -34,6 +43,9 @@ set -euo pipefail
 APPLY=0
 RESTART=0
 FORCE=0
+ROLE=""
+# ⚠️ À VÉRIFIER : URL du registre Zot du NAS (port, http/https).
+CACHE_URL="http://10.10.0.245:5000"
 SECTIONS="inotify,registry"
 MAX_USER_INSTANCES=8192    # défaut noyau : 128
 MAX_USER_WATCHES=1048576   # défaut noyau : 8192 à 1048576 selon la RAM
@@ -59,6 +71,9 @@ Options :
   --apply           Écrit les fichiers (sinon dry-run)
   --restart         Redémarre k3s (ou k3s-agent) après écriture (registry)
   --force           Remplace un registries.yaml existant (sauvegarde .bak)
+  --cache URL       Endpoint du cache Zot (défaut : $CACHE_URL)
+  --no-cache        Pas de cache Zot : partage P2P entre nœuds seulement
+  --role R          server|agent, si k3s n'est pas encore installé
   --only LISTE      Sections : inotify,registry (défaut : les deux)
   -h, --help        Cette aide
 EOF
@@ -69,6 +84,9 @@ while [[ $# -gt 0 ]]; do
     --apply)   APPLY=1 ;;
     --restart) RESTART=1 ;;
     --force)   FORCE=1 ;;
+    --cache)   CACHE_URL="${2:?}"; shift ;;
+    --no-cache) CACHE_URL="" ;;
+    --role)    ROLE="${2:?}"; shift ;;
     --only)    SECTIONS="${2:?}"; shift ;;
     -h|--help) usage; exit 0 ;;
     *) err "Option inconnue : $1"; usage; exit 1 ;;
@@ -110,17 +128,39 @@ fi
 
 # ----------------------------------------------------------------- registry --
 if want registry; then
-  if [[ -d /var/lib/rancher/k3s/server ]]; then ROLE=server; UNIT=k3s
-  elif [[ -d /var/lib/rancher/k3s/agent ]]; then ROLE=agent; UNIT=k3s-agent
-  else err "k3s non détecté (/var/lib/rancher/k3s)."; exit 1; fi
-  info "Rôle détecté : $ROLE"
+  if [[ -z "$ROLE" ]]; then
+    if [[ -d /var/lib/rancher/k3s/server ]]; then ROLE=server
+    elif [[ -d /var/lib/rancher/k3s/agent ]]; then ROLE=agent
+    else err "k3s non détecté : préciser --role server|agent."; exit 1; fi
+  fi
+  case "$ROLE" in
+    server) UNIT=k3s ;;
+    agent)  UNIT=k3s-agent ;;
+    *) err "--role : server ou agent"; exit 1 ;;
+  esac
+  info "Rôle : $ROLE"
 
   content="# Géré par scripts/k3s-node-tuning.sh (agrocd-home)
 # Miroir de registre intégré (Spegel) : registres partagés entre nœuds.
-# Pas d'endpoint : containerd interroge d'abord les autres nœuds, puis
-# l'upstream habituel. Les tags \`latest\` ne sont jamais partagés.
+# Ordre : autres nœuds (Spegel) → cache Zot du NAS (si endpoint) → registre
+# d'origine. Les tags \`latest\` ne sont jamais partagés entre nœuds.
 mirrors:"
-  for r in "${MIRRORED_REGISTRIES[@]}"; do content+=$'\n'"  $r:"; done
+  for r in "${MIRRORED_REGISTRIES[@]}"; do
+    content+=$'\n'"  $r:"
+    if [[ -n "$CACHE_URL" ]]; then
+      content+=$'\n'"    endpoint:"
+      content+=$'\n'"      - \"$CACHE_URL\""
+      content+=$'\n'"    rewrite:"
+      content+=$'\n'"      \"^(.*)\$\": \"$r/\$1\""
+    fi
+  done
+  if [[ -n "$CACHE_URL" ]]; then
+    if curl -fsS -m 5 "$CACHE_URL/v2/" >/dev/null 2>&1; then
+      ok "Cache Zot joignable : $CACHE_URL"
+    else
+      warn "Cache Zot injoignable ($CACHE_URL/v2/) : containerd retombera sur les registres d'origine."
+    fi
+  fi
 
   if [[ -f "$REG_FILE" ]]; then
     if diff -q <(printf '%s\n' "$content") "$REG_FILE" >/dev/null; then

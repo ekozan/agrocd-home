@@ -16,8 +16,7 @@
 # donc par la chaîne FORWARD (autorisée vers le CIDR pods) : l'exposition des
 # services reste pilotée par le cluster (Services + NetworkPolicies), pas par
 # UFW. Les NodePorts ne sont pas filtrés par UFW pour la même raison : ils
-# sont neutralisés par kube-proxy (nodeport-addresses) et interdits par la
-# ValidatingAdmissionPolicy init/05-deny-nodeports.yaml (docs/hardening.md).
+# sont neutralisés par kube-proxy (nodeport-addresses, voir docs/bootstrap.md).
 #
 # Par défaut le script est en DRY-RUN : il affiche les commandes ufw sans
 # rien modifier. Avec --apply, il active UFW puis programme une DÉSACTIVATION
