@@ -1,0 +1,88 @@
+# Egress des runners Gitea Actions (pods act-runner du namespace gitea).
+#
+# Les jobs CI exécutent le code des dépôts dans un conteneur `dind`
+# PRIVILÉGIÉ (chart dl.gitea.com/actions) : c'est le workload le plus exposé
+# du cluster. On limite au moins ce qu'il peut joindre sur le réseau.
+#
+# Autorisé : DNS, Internet public (registres d'images, paquets, GitHub),
+# le serveur Gitea du namespace (:3000 HTTP, :2222 SSH), et Traefik (pour
+# git.ffd.link si le DNS local le résout vers l'IP MetalLB).
+# Bloqué : LAN, NAS / OpenBao, PostgreSQL, API Kubernetes, autres namespaces.
+#
+# Seuls les pods du runner sont visés (sélecteur du chart actions 0.1.0,
+# release `gitea`) : le serveur Gitea et Valkey ne sont pas concernés.
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: runner-default-deny-egress
+  namespace: gitea
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: actions-act-runner
+  policyTypes:
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: runner-allow-egress
+  namespace: gitea
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: actions-act-runner
+  policyTypes:
+    - Egress
+  egress:
+    # DNS du cluster
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # Serveur Gitea (enregistrement du runner, checkout, artefacts)
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: gitea
+      ports:
+        - protocol: TCP
+          port: 3000
+        - protocol: TCP
+          port: 2222
+    # Traefik (git.ffd.link via l'IP MetalLB ; ports conteneur web/websecure)
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+      ports:
+        - protocol: TCP
+          port: 8000
+        - protocol: TCP
+          port: 8443
+    # Internet public
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 100.64.0.0/10
+              - 169.254.0.0/16
+        - ipBlock:
+            cidr: "::/0"
+            except:
+              - fc00::/7
+              - fe80::/10
+              - 2001:cafe:42::/48
+              - 2a01:e0a:9dd:4f80::/60  # préfixe IPv6 public du LAN (/64 2a01:e0a:9dd:4f83::/64 observé) et des autres VLAN délégués
