@@ -4,7 +4,11 @@
 # =============================================================================
 #
 # Usage (sur le NOUVEAU nœud, Ubuntu) :
-#   curl -fsSL https://raw.githubusercontent.com/ekozan/agrocd-home/main/scripts/k3s-join.sh | sudo bash
+#   curl -fsSLo k3s-join.sh https://raw.githubusercontent.com/ekozan/agrocd-home/main/scripts/k3s-join.sh
+#   sudo bash k3s-join.sh
+# (Ctrl+C fonctionne ; à chaque question, « q » quitte.)
+# Fonctionne aussi en `curl … | sudo bash`, mais Ctrl+C peut alors être
+# bloqué par sudo (use_pty) : taper « q » pour quitter.
 #
 # Le script demande :
 #   1. le token du cluster (sudo cat /var/lib/rancher/k3s/server/token sur un master)
@@ -41,23 +45,32 @@ warn()  { printf '%s[!]%s %s\n' "$Y" "$N" "$*" >&2; }
 die()   { printf '%s[✗]%s %s\n' "$R" "$N" "$*" >&2; exit 1; }
 title() { printf '\n%s== %s ==%s\n' "$B" "$*" "$N" >&2; }
 
-# Les questions lisent le terminal : stdin est occupé par `curl | bash`.
+# Les questions lisent le terminal : stdin peut être occupé par `curl | bash`.
 [[ -r /dev/tty ]] || die "Pas de terminal interactif (/dev/tty)."
+# Ctrl+C / arrêt : quitter proprement (et rétablir l'écho après une saisie masquée).
+trap 'stty echo </dev/tty 2>/dev/null; printf "\n" >&2; die "Interrompu (rien n’est modifié avant la confirmation finale)."' INT TERM QUIT
+# « q » : les questions tournent dans des sous-shells $(…), on signale donc le
+# script principal ($$) qui sort proprement.
+trap 'info "Abandon, rien n’a été modifié."; exit 0' USR1
+quit_if_q() { if [[ "$1" == q || "$1" == Q ]]; then kill -USR1 $$; sleep 1; exit 0; fi; return 0; }
 ask() {            # ask "question" [défaut] → réponse sur stdout
   local q="$1" def="${2:-}" a
   if [[ -n "$def" ]]; then q+=" [${def}]"; fi
-  read -r -p "${B}?${N} ${q} : " a </dev/tty || true
+  read -r -p "${B}?${N} ${q} (q = quitter) : " a </dev/tty || true
+  quit_if_q "$a"
   printf '%s' "${a:-$def}"
 }
 ask_secret() {
   local a
-  read -r -s -p "${B}?${N} $1 : " a </dev/tty || true
+  read -r -s -p "${B}?${N} $1 (q = quitter) : " a </dev/tty || true
   printf '\n' >&2
+  quit_if_q "$a"
   printf '%s' "$a"
 }
 confirm() {
   local a
-  read -r -p "${B}?${N} $1 [o/N] : " a </dev/tty || true
+  read -r -p "${B}?${N} $1 [o/N] (q = quitter) : " a </dev/tty || true
+  quit_if_q "$a"
   [[ "$a" =~ ^([oOyY]|oui|yes)$ ]]
 }
 choose() {         # choose "titre" option1 option2 … → option choisie

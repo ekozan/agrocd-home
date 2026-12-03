@@ -83,11 +83,16 @@ besoin) pour que les processus déjà en échec réessaient.
 
 ## Ajouter un nœud : script interactif
 
-Sur le **nouveau** nœud (Ubuntu), en une commande :
+Sur le **nouveau** nœud (Ubuntu) :
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ekozan/agrocd-home/main/scripts/k3s-join.sh | sudo bash
+curl -fsSLo k3s-join.sh https://raw.githubusercontent.com/ekozan/agrocd-home/main/scripts/k3s-join.sh
+sudo bash k3s-join.sh
 ```
+
+À chaque question, `q` quitte (rien n'est modifié avant la confirmation
+finale). La forme `curl … | sudo bash` marche aussi, mais `Ctrl+C` peut y être
+bloqué par `sudo` (option `use_pty` des Ubuntu récents) : utiliser `q`.
 
 Le script demande le token (`sudo cat /var/lib/rancher/k3s/server/token` sur
 un master), propose les IPv4/IPv6 de la machine (adresses IPv6 temporaires
