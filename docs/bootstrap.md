@@ -145,10 +145,73 @@ Le script écrit `/etc/rancher/k3s/registries.yaml` (registres partagés :
 | Sécurité | Accès authentifié (certificats de la CA du cluster, clé P2P). Le modèle suppose une **confiance égale entre nœuds** : un nœud compromis peut servir une image piégée aux autres pour un même tag. Épingler par digest les images sensibles |
 | Vérifier | `sudo k3s crictl pull <image>` sur un nœud puis sur un autre : le second doit être quasi instantané ; `journalctl -u k3s \| grep -i spegel` |
 
-> Pour un vrai cache persistant (qui survit aux purges et à une panne de
-> Docker Hub), ajouter plus tard un registre pull-through (Zot, ou
-> `registry:2` en mode proxy) sur le NAS, déclaré comme `endpoint` dans
-> `registries.yaml`.
+### Cache persistant : Zot sur le NAS (`10.10.0.245`)
+
+Spegel ne partage que ce qui est encore sur un nœud. Le registre **Zot** du
+NAS garde une copie de chaque image tirée : elle survit aux purges, aux
+réinstallations de nœuds et aux pannes ou limites de Docker Hub.
+
+Le script configure par défaut chaque registre avec l'endpoint Zot et un
+**préfixe** égal au nom du registre (`--cache URL` pour changer l'URL,
+`--no-cache` pour s'en passer) :
+
+```yaml
+mirrors:
+  docker.io:
+    endpoint:
+      - "http://10.10.0.245:5000"      # ⚠️ port à vérifier
+    rewrite:
+      "^(.*)$": "docker.io/$1"         # library/nginx → docker.io/library/nginx
+  ghcr.io:
+    endpoint:
+      - "http://10.10.0.245:5000"
+    rewrite:
+      "^(.*)$": "ghcr.io/$1"
+  # … registry.k8s.io, quay.io
+```
+
+Ordre de recherche de containerd : **autres nœuds** (Spegel) → **Zot** →
+**registre d'origine** (secours automatique si le NAS est arrêté).
+
+Côté Zot, l'extension `sync` doit télécharger **à la demande** et ranger
+chaque amont sous le préfixe correspondant (extrait de `config.json`) :
+
+```json
+"extensions": {
+  "sync": {
+    "enable": true,
+    "registries": [
+      { "urls": ["https://registry-1.docker.io"], "onDemand": true, "tlsVerify": true,
+        "content": [{ "prefix": "**", "destination": "/docker.io" }] },
+      { "urls": ["https://ghcr.io"], "onDemand": true, "tlsVerify": true,
+        "content": [{ "prefix": "**", "destination": "/ghcr.io" }] },
+      { "urls": ["https://registry.k8s.io"], "onDemand": true, "tlsVerify": true,
+        "content": [{ "prefix": "**", "destination": "/registry.k8s.io" }] },
+      { "urls": ["https://quay.io"], "onDemand": true, "tlsVerify": true,
+        "content": [{ "prefix": "**", "destination": "/quay.io" }] }
+    ]
+  }
+}
+```
+
+Docker Hub : ajouter `"credentialsFile"` (compte gratuit) relève la limite de
+téléchargements anonymes. Si ton Zot range déjà les images autrement (une
+instance ou un port par amont, sans préfixe), adapter les `rewrite` ou les
+endpoints dans `registries.yaml`.
+
+Vérifier depuis un nœud :
+
+```bash
+curl -s http://10.10.0.245:5000/v2/ && echo OK                    # API Zot
+curl -s http://10.10.0.245:5000/v2/docker.io/library/alpine/tags/list
+sudo k3s crictl pull docker.io/library/alpine:3.20                # passe par Zot
+curl -s http://10.10.0.245:5000/v2/_catalog                       # l'image doit apparaître
+```
+
+> Le flux nœuds → NAS est en HTTP clair sur le LAN (comme OpenBao). Les
+> images sont publiques, mais un équipement du LAN pourrait en servir une
+> modifiée. Avec un certificat sur Zot, passer en `https://` et déclarer la
+> CA dans `registries.yaml` (`configs: {"10.10.0.245:5000": {tls: {ca_file: …}}}`).
 
 Récupérer le kubeconfig :
 
