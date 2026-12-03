@@ -46,8 +46,10 @@ pods et services du cluster et l'API Kubernetes leur sont fermés.
 `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `169.254.0.0/16`,
 `fc00::/7`, `fe80::/10`, le réseau IPv6 des pods/services k3s
 (`2001:cafe:42::/48`, adresses **publiques** non routées, donc à exclure
-explicitement) et le préfixe IPv6 public du LAN (`2a01:e0a:a66:5140::/60`,
-**à vérifier**, sinon les hôtes du LAN restent joignables en IPv6).
+explicitement) et le préfixe IPv6 public du LAN (`2a01:e0a:9dd:4f80::/60`, qui contient le
+/64 `2a01:e0a:9dd:4f83::/64` des nœuds et les autres /64 délégués), sans quoi
+les hôtes du LAN restent joignables en IPv6. **Si le FAI change le préfixe
+délégué, mettre ces valeurs à jour.**
 
 Points d'attention :
 
