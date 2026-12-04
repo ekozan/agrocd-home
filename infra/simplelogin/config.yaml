@@ -11,13 +11,16 @@ metadata:
     argocd.argoproj.io/sync-wave: "0"
 data:
   URL: "https://sl.ffd.link"
-  # Domaine des alias : xxx@ffd.link (MX ffd.link → mx.ffd.link → Postfix)
+  # Domaine des alias : xxx@ffd.link. MX ffd.link → Mailu, qui relaie tout le
+  # domaine (« relayed domain ») vers notre Postfix.
   EMAIL_DOMAIN: "ffd.link"
   SUPPORT_EMAIL: "support@ffd.link"
   SUPPORT_NAME: "SimpleLogin FFD"
-  # MX annoncés aux utilisateurs pour leurs domaines personnalisés
+  # MX annoncés pour les domaines personnalisés = serveur Mailu (chaque domaine
+  # perso doit alors aussi être déclaré en « relayed domain » dans Mailu).
+  # Remplacer par le hostname réel de Mailu si différent.
   EMAIL_SERVERS_WITH_PRIORITY: '[(10, "mx.ffd.link.")]'
-  # Envoi via le Postfix du namespace (qui relaie vers le smarthost)
+  # Envoi via le Postfix du namespace (qui relaie vers Mailu en submission)
   POSTFIX_SERVER: "simplelogin-postfix.simplelogin.svc.cluster.local"
   POSTFIX_PORT: "25"
   DKIM_PRIVATE_KEY_PATH: "/dkim/dkim.key"

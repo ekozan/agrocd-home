@@ -38,7 +38,7 @@ Kubernetes Cluster
 | NetBird (dashboard, management, signal, relay) | `https://netbird.ffd.link` |
 | Reverse proxy NetBird | `https://*.proxy.ffd.link` (TLS passthrough Traefik) |
 | Kelos Console | `https://kelos.proxy.ffd.link` (reverse proxy NetBird uniquement) |
-| SimpleLogin (alias e-mail @ffd.link) | `https://sl.ffd.link` (MX `mx.ffd.link`, SMTP 25 via LoadBalancer MetalLB) |
+| SimpleLogin (alias e-mail @ffd.link) | `https://sl.ffd.link` (MX via Mailu, relayé vers `sl-mx.ffd.link` → LoadBalancer MetalLB :25) |
 
 ---
 

@@ -2,7 +2,7 @@
 # Trois processus issus de la même image, partageant config/secrets :
 #   - simplelogin-web            : UI + API (gunicorn :7777) → sl.ffd.link
 #   - simplelogin-email-handler  : reçoit les mails de Postfix (:20381) et les
-#                                  renvoie (signés DKIM) via Postfix :25
+#                                  renvoie (signés DKIM) via Postfix :25 → Mailu
 #   - simplelogin-job-runner     : tâches de fond (imports, suppressions, …)
 # Postfix (MX) est dans postfix.yaml.
 # PersistentVolumeClaim — uploads locaux (LOCAL_FILE_UPLOAD), partagé web/job-runner.
