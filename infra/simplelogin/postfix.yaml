@@ -1,8 +1,9 @@
 # Postfix SimpleLogin — image simplelogin/postfix (configurée par env).
 # Ce n'est PAS le MX public : Mailu (VPS) reçoit le courrier de ffd.link
-# et le relaie ici (« relayed domain » → sl-mx.ffd.link).
-#   Entrant  : Mailu → sl-mx.ffd.link (NAT routeur) → LoadBalancer MetalLB
-#              → Postfix → lookups pgsql (alias ?) → email-handler :20381.
+# et le relaie ici à travers le tunnel NetBird (rien n'est exposé à Internet).
+#   Entrant  : Mailu (pair NetBird) → netbird-k8s-router → ClusterIP du
+#              Service simplelogin-postfix :25 → lookups pgsql (alias ?)
+#              → email-handler :20381.
 #   Sortant  : email-handler/job-runner → Postfix :25 → Mailu :587 (RELAY_*,
 #              compte Mailu avec « Allow spoofing »).
 # TLS : certificat wildcard ffd-link-tls (répliqué dans tous les namespaces),
@@ -57,10 +58,10 @@ spec:
               value: "v4"
             - name: ALIASES_DEFAULT_DOMAIN
               value: "ffd.link"
-            # Nom d'hôte de CE Postfix (cible du relais Mailu). Ne doit pas être
-            # égal au domaine d'alias (sinon mydestination le traite en local).
+            # Nom d'hôte (HELO/myhostname) de CE Postfix, interne. Ne doit pas
+            # être égal au domaine d'alias (sinon mydestination le traite en local).
             - name: POSTFIX_FQDN
-              value: "sl-mx.ffd.link"
+              value: "simplelogin-postfix.ffd.link"
             - name: EMAIL_HANDLER_HOST
               value: "simplelogin-email-handler.simplelogin.svc.cluster.local"
             # Lookups pgsql sans TLS (le client pgsql de Postfix ne gère pas
@@ -80,9 +81,9 @@ spec:
               value: "/certs/tls.crt"
             - name: TLS_KEY_FILE
               value: "/certs/tls.key"
-            # ⚠️ Anti open-relay : seuls les pods du cluster peuvent relayer.
-            # Le Service LoadBalancer est en externalTrafficPolicy=Local, donc
-            # l'IP source réelle des MTA externes est préservée (≠ 10.42/16).
+            # Relais autorisé depuis les pods (app SimpleLogin). Le trafic
+            # NetBird arrive masqueradé par netbird-router (IP 10.42.x) : seul
+            # Mailu doit donc y avoir accès (politique NetBird, cf. README).
             - name: MYNETWORKS
               value: "127.0.0.0/8 10.42.0.0/16"
           volumeMounts:
@@ -119,7 +120,8 @@ spec:
           persistentVolumeClaim:
             claimName: simplelogin-postfix-spool
 ---
-# Service interne : POSTFIX_SERVER des pods SimpleLogin (envoi sortant).
+# Service interne : POSTFIX_SERVER des pods SimpleLogin (envoi sortant) ET
+# cible du relais Mailu via NetBird (ressource /32 = sa ClusterIP, port 25).
 apiVersion: v1
 kind: Service
 metadata:
@@ -134,30 +136,3 @@ spec:
     - name: smtp
       port: 25
       targetPort: 25
----
-# Service LoadBalancer (MetalLB) — SMTP entrant depuis Mailu (sl-mx.ffd.link).
-# NAT routeur : <port public> /TCP → <IP MetalLB>:25. Si le FAI bloque le 25
-# entrant, utiliser p.ex. 2525 public et le préciser dans Mailu.
-# externalTrafficPolicy=Local : préserve l'IP source (anti open-relay).
-# Pour figer l'IP : décommenter l'annotation MetalLB ; pour n'accepter que
-# Mailu : décommenter loadBalancerSourceRanges (+ NetworkPolicy associée).
-apiVersion: v1
-kind: Service
-metadata:
-  name: simplelogin-smtp
-  namespace: simplelogin
-  annotations:
-    argocd.argoproj.io/sync-wave: "2"
-    # metallb.universe.tf/loadBalancerIPs: "10.10.x.y"
-spec:
-  type: LoadBalancer
-  externalTrafficPolicy: Local
-  # loadBalancerSourceRanges:
-  #   - <IP publique du VPS Mailu>/32
-  selector:
-    app: simplelogin-postfix
-  ports:
-    - name: smtp
-      port: 25
-      targetPort: 25
-      protocol: TCP

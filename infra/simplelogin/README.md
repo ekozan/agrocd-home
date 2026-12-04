@@ -7,8 +7,8 @@ adossé au **serveur Mailu existant** (VPS) pour la réception et l'envoi.
 |---------|--------|
 | UI / API | `https://sl.ffd.link` |
 | Domaine des alias | `ffd.link` (apex) → `xxx@ffd.link` |
-| MX de `ffd.link` | Mailu (« relayed domain » → `sl-mx.ffd.link`) |
-| Postfix SimpleLogin | `sl-mx.ffd.link` → NAT routeur → LoadBalancer MetalLB `simplelogin-smtp` :25 |
+| MX de `ffd.link` | Mailu (« relayed domain » → Postfix SimpleLogin via NetBird) |
+| Postfix SimpleLogin | ClusterIP `simplelogin/simplelogin-postfix` :25, joint par le tunnel NetBird (rien d'exposé) |
 | Envoi sortant | Postfix → Mailu submission 587 (compte dédié, « Allow spoofing ») |
 | Images | `simplelogin/app-ci:v4.83.7`, `simplelogin/postfix:4.4.0` |
 | Base | `pg-main` / base + rôle `simplelogin` (TLS verify-full côté app) |
@@ -18,9 +18,14 @@ Déployé par `infra/15-simplelogin.yaml` (wave 15). Namespace créé par
 `infra/init/ns.yaml`, NetworkPolicies dans `infra/network-policies/simplelogin.yaml`.
 
 ```
-Expéditeur ──MX──> Mailu (VPS, antispam) ──relay ffd.link──> sl-mx.ffd.link (NAT)
-   ──> MetalLB ──> postfix ──pgsql──> pg-main (alias existe ?)
-                     └──:20381──> email-handler ──(DKIM)──:25──> postfix ──:587──> Mailu ──> destinataire
+Réception
+  Expéditeur ──MX ffd.link──> Mailu (VPS, antispam)
+     ──relayed domain, tunnel NetBird──> netbird-k8s-router ──> postfix (ClusterIP :25)
+     ──pgsql──> pg-main (l'alias existe ?) ──> email-handler :20381
+
+Envoi (transfert vers ta vraie boîte, réponses depuis un alias)
+  email-handler ──(DKIM)──> postfix ──:587 authentifié──> Mailu ──> destinataire
+
 Navigateur ──> Traefik ──> sl.ffd.link (web :7777)        job-runner (tâches de fond)
 ```
 
@@ -53,9 +58,9 @@ bao kv put kv/kubernetes/simplelogin/zitadel client_id=XXX client_secret=XXX
 ### 2. Mailu
 
 1. **Relayed domain** (*Admin → Relayed domains → Add*) : domaine `ffd.link`,
-   remote host `sl-mx.ffd.link` (ajouter le port si le NAT n'est pas sur 25,
-   p.ex. `sl-mx.ffd.link:2525`). Mailu accepte alors le courrier de
-   `ffd.link` (avec son antispam) et le transmet à SimpleLogin.
+   remote host = **ClusterIP du Service `simplelogin-postfix`** (cf. § NetBird).
+   Mailu accepte alors le courrier de `ffd.link` (avec son antispam) et le
+   transmet à SimpleLogin à travers le tunnel.
 2. **Compte d'envoi** : créer un utilisateur sur un **autre** domaine géré par
    Mailu (pas `ffd.link`, qui est relayé), p.ex. `simplelogin@<domaine Mailu>`, avec
    **« Allow spoofing »** coché : SimpleLogin envoie depuis des reverse-alias
@@ -79,7 +84,6 @@ Application Web, flux *Code*, auth *Basic/Post* (avec secret) :
 | Nom | Type | Valeur |
 |-----|------|--------|
 | `ffd.link.` | MX | `10 <hostname MX de Mailu>.` |
-| `sl-mx.ffd.link.` | A | IP publique du homelab (cible du relais Mailu) |
 | `dkim._domainkey.ffd.link.` | TXT | `v=DKIM1; k=rsa; p=<clé publique>` (cf. commande ci-dessous) |
 | `ffd.link.` | TXT | `v=spf1 mx -all` (le MX = Mailu = serveur d'envoi ; un seul TXT SPF par nom) |
 | `_dmarc.ffd.link.` | TXT | `v=DMARC1; p=quarantine; adkim=r; aspf=r` |
@@ -98,21 +102,29 @@ ne signe que ses propres domaines, il ne touche pas à cette signature.
 par le hostname MX réel de Mailu. Il n'est affiché qu'aux domaines
 personnalisés, qui doivent alors aussi être ajoutés en relayed domain dans Mailu.
 
-### 5. Réseau
+### 5. NetBird (Mailu → Postfix)
 
-- Le Service `simplelogin-smtp` (LoadBalancer) reçoit une IP MetalLB :
-  `kubectl -n simplelogin get svc simplelogin-smtp`. La figer via l'annotation
-  `metallb.universe.tf/loadBalancerIPs`, puis NAT routeur
-  **<port public>/TCP → <IP MetalLB>:25**. Si le FAI bloque le 25 entrant,
-  prendre un autre port public (2525) et l'indiquer dans le relayed domain Mailu.
-- Ne laisser passer que Mailu : filtrer l'IP du VPS sur la règle NAT et/ou
-  décommenter `loadBalancerSourceRanges` (`postfix.yaml`) et restreindre
-  l'`ipBlock` de `allow-smtp-internet` (`infra/network-policies/simplelogin.yaml`).
-- `externalTrafficPolicy: Local` préserve l'IP source : indispensable, car
-  Postfix autorise le relais depuis `10.42.0.0/16` (pods). Si le routeur fait du
-  masquerade (SNAT) vers une IP de ce réseau, le serveur devient un open relay.
-  Tester depuis l'extérieur : `swaks --to test@gmail.com --server sl-mx.ffd.link`
-  doit être **refusé** (`Relay access denied`).
+Même principe que les services du reverse proxy NetBird (cf. `infra/netbird/README.md`) :
+
+1. Installer le client NetBird sur le VPS Mailu (setup key dédiée, groupe
+   p.ex. `mailu`).
+2. Récupérer la ClusterIP du Postfix :
+   ```bash
+   kubectl -n simplelogin get svc simplelogin-postfix -o jsonpath='{.spec.clusterIP}{"\n"}'
+   ```
+3. Dashboard NetBird → *Networks* (celui routé par `netbird-k8s-router`) :
+   ajouter une ressource hôte `<ClusterIP>/32`.
+4. *Access Control* : politique **groupe `mailu` → cette ressource, TCP 25
+   uniquement**. C'est elle qui protège le relais : le trafic arrive masqueradé
+   en IP de pod (10.42.x, dans `MYNETWORKS`), donc tout pair autorisé ici peut
+   envoyer du courrier par ce Postfix. N'y mettre que Mailu.
+5. Depuis le VPS : `nc -vz <ClusterIP> 25` doit répondre (bannière Postfix).
+6. Si Mailu tourne en Docker, ses conteneurs passent par l'hôte : la route
+   NetBird de l'hôte s'applique (vérifier avec `docker exec` dans le conteneur
+   `smtp` : `nc -vz <ClusterIP> 25`).
+
+⚠️ La ClusterIP ne change que si le Service est supprimé puis recréé : mettre
+alors à jour la ressource NetBird **et** le relayed domain Mailu.
 
 ## Premier compte
 

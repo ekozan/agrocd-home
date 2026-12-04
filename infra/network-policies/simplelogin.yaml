@@ -44,12 +44,12 @@ spec:
         - protocol: TCP
           port: 7777
 ---
-# Mailu (VPS) → Postfix :25 (relais de ffd.link, via LoadBalancer MetalLB).
-# Restreindre à l'IP publique du VPS Mailu (/32) une fois connue.
+# Mailu (VPS, pair NetBird) → Postfix :25. Le trafic du tunnel sort du pod
+# netbird-router (masquerade) : on n'ouvre qu'à ce pod.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: allow-smtp-internet
+  name: allow-netbird-smtp
   namespace: simplelogin
 spec:
   podSelector:
@@ -59,8 +59,12 @@ spec:
     - Ingress
   ingress:
     - from:
-        - ipBlock:
-            cidr: 0.0.0.0/0
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: netbird
+          podSelector:
+            matchLabels:
+              app: netbird-router
       ports:
         - protocol: TCP
           port: 25

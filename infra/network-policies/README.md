@@ -28,4 +28,4 @@ par namespace, puis rouvrent explicitement les seuls flux légitimes.
 | `gitea` | Traefik → namespace ; intra-namespace (gitea/runner → PostgreSQL/Valkey) |
 | `coder` | Traefik → namespace ; intra-namespace (coder → PostgreSQL) |
 | `litellm` | intra-namespace ; `coder` → :4000 *(hypothèse, à valider)* |
-| `simplelogin` | Traefik → web :7777 ; Mailu → Postfix :25 ; intra-namespace |
+| `simplelogin` | Traefik → web :7777 ; netbird-router (Mailu via NetBird) → Postfix :25 ; intra-namespace |

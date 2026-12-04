@@ -1,6 +1,6 @@
 # SimpleLogin — alias e-mail anonymes @ffd.link (UI : https://sl.ffd.link),
 # réception et envoi via le serveur Mailu existant.
-# Cf. infra/simplelogin/README.md (prérequis OpenBao, Zitadel, Mailu, DNS, NAT).
+# Cf. infra/simplelogin/README.md (prérequis OpenBao, Zitadel, Mailu, NetBird, DNS).
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
