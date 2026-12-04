@@ -72,6 +72,11 @@ spec:
         login: true
         passwordSecret:
           name: euro-office-db
+      - name: simplelogin
+        ensure: present
+        login: true
+        passwordSecret:
+          name: simplelogin-db
 
   resources:
     requests:
