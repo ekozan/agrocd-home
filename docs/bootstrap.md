@@ -37,7 +37,9 @@ Zitadel…) **n'est plus à installer à la main** : voir le [README](../README.
 |---------|--------|--------|
 | Pare-feu / routeur BGP | OPNsense (plugin `os-frr`), `10.5.0.1` | confirmé par `init/01-crowdsec.yaml` |
 | Réseaux LAN autorisés | `10.10.0.0/16`, `10.5.0.0/16` | confirmé (middleware `local-only`) |
-| Nœuds | `kube1`, `kube2` (anciennement `10.10.0.130` / `10.10.0.131`) | À VÉRIFIER |
+| Nœuds (`10.5.0.0/24`, passerelle `10.5.0.1`) | masters `kube1` `10.5.0.80`, `kube3` `10.5.0.158`, `kube4` `10.5.0.82` ; agent `kube5` `10.5.0.85` | confirmé (`kubectl get nodes`, 03/12/2026) |
+| IPv6 du LAN | `2a01:e0a:9dd:4f83::/64` (fin d'adresse = dernier octet IPv4, ex. `::85`) | confirmé sur kube5 |
+| Version k3s | `v1.31.14+k3s1` (**hors support** : prévoir la montée de version, une mineure à la fois) | confirmé |
 | ASN pare-feu / MetalLB | `65000` / `65002` | À VÉRIFIER |
 | Pool MetalLB | `10.99.0.0/24`, `fc00:99::/32` | À VÉRIFIER |
 | Pod CIDR | `10.42.0.0/16`, `2001:cafe:42:0::/56` | À VÉRIFIER |
@@ -79,6 +81,33 @@ besoin) pour que les processus déjà en échec réessaient.
 
 ---
 
+## Ajouter un nœud : script interactif
+
+Sur le **nouveau** nœud (Ubuntu) :
+
+```bash
+curl -fsSLo k3s-join.sh https://raw.githubusercontent.com/ekozan/agrocd-home/main/scripts/k3s-join.sh
+sudo bash k3s-join.sh
+```
+
+À chaque question, `q` quitte (rien n'est modifié avant la confirmation
+finale). La forme `curl … | sudo bash` marche aussi, mais `Ctrl+C` peut y être
+bloqué par `sudo` (option `use_pty` des Ubuntu récents) : utiliser `q`.
+
+Le script demande le token (`sudo cat /var/lib/rancher/k3s/server/token` sur
+un master), propose les IPv4/IPv6 de la machine (adresses IPv6 temporaires
+écartées), le rôle (agent ou master), le master à contacter et la version k3s,
+affiche un récapitulatif, puis seulement après confirmation : paquets
+Longhorn, inotify, `config.yaml` + `registries.yaml` (cache Zot), installation
+de k3s à la même version que le cluster. Ensuite : voisin BGP sur l'OPNsense et
+IP ajoutée à `--nodes` d'UFW sur tous les nœuds (rappelés en fin de script).
+
+> `curl | sudo bash` exécute en root ce qui est sur `main` : quiconque peut
+> pousser sur `main` peut exécuter du code sur le nouveau nœud. Pour figer la
+> version exécutée, remplacer `main` par un SHA de commit dans l'URL.
+
+Le détail manuel des étapes suit.
+
 ## 2. Installation k3s
 
 Traefik et ServiceLB (klipper) sont désactivés : Traefik 3 est déployé par
@@ -88,7 +117,7 @@ Choisir une version k3s **encore supportée** (l'ancienne doc figeait
 `v1.30.7+k3s1`, fin de support) et la même sur tous les nœuds.
 
 ```bash
-K3S_VERSION="v1.xx.y+k3s1"   # À VÉRIFIER : version actuellement en place
+K3S_VERSION="v1.31.14+k3s1"  # version du cluster au 03/12/2026
 COMMON_ARGS="--disable traefik,servicelb \
   --cluster-cidr=10.42.0.0/16,2001:cafe:42:0::/56 \
   --service-cidr=10.43.0.0/16,2001:cafe:42:1::/112 \
@@ -99,8 +128,6 @@ COMMON_ARGS="--disable traefik,servicelb \
 > 30000-32767 n'est joignable depuis le réseau (UFW ne peut pas les filtrer).
 > Les IP MetalLB ne sont pas concernées. Les **deux** familles doivent être
 > listées : une famille absente de la liste signifie « toutes les adresses ».
-> Détails et migration d'un cluster existant :
-> [`hardening.md` § NodePorts](hardening.md#3-nodeports--trois-niveaux).
 
 Premier master (initialise etcd embarqué) :
 
@@ -116,7 +143,7 @@ premier nœud) :
 ```bash
 curl -sfL https://get.k3s.io | K3S_KUBECONFIG_MODE="644" \
   INSTALL_K3S_VERSION="$K3S_VERSION" K3S_TOKEN="$TOKEN" \
-  sh -s - server --server https://kube1:6443 $COMMON_ARGS
+  sh -s - server --server https://10.5.0.80:6443 $COMMON_ARGS
 ```
 
 > `--cluster-init` ne doit être passé **qu'au premier** nœud ; les suivants
@@ -147,10 +174,73 @@ Le script écrit `/etc/rancher/k3s/registries.yaml` (registres partagés :
 | Sécurité | Accès authentifié (certificats de la CA du cluster, clé P2P). Le modèle suppose une **confiance égale entre nœuds** : un nœud compromis peut servir une image piégée aux autres pour un même tag. Épingler par digest les images sensibles |
 | Vérifier | `sudo k3s crictl pull <image>` sur un nœud puis sur un autre : le second doit être quasi instantané ; `journalctl -u k3s \| grep -i spegel` |
 
-> Pour un vrai cache persistant (qui survit aux purges et à une panne de
-> Docker Hub), ajouter plus tard un registre pull-through (Zot, ou
-> `registry:2` en mode proxy) sur le NAS, déclaré comme `endpoint` dans
-> `registries.yaml`.
+### Cache persistant : Zot sur le NAS (`10.10.0.245`)
+
+Spegel ne partage que ce qui est encore sur un nœud. Le registre **Zot** du
+NAS garde une copie de chaque image tirée : elle survit aux purges, aux
+réinstallations de nœuds et aux pannes ou limites de Docker Hub.
+
+Le script configure par défaut chaque registre avec l'endpoint Zot et un
+**préfixe** égal au nom du registre (`--cache URL` pour changer l'URL,
+`--no-cache` pour s'en passer) :
+
+```yaml
+mirrors:
+  docker.io:
+    endpoint:
+      - "http://10.10.0.245:5000"      # ⚠️ port à vérifier
+    rewrite:
+      "^(.*)$": "docker.io/$1"         # library/nginx → docker.io/library/nginx
+  ghcr.io:
+    endpoint:
+      - "http://10.10.0.245:5000"
+    rewrite:
+      "^(.*)$": "ghcr.io/$1"
+  # … registry.k8s.io, quay.io
+```
+
+Ordre de recherche de containerd : **autres nœuds** (Spegel) → **Zot** →
+**registre d'origine** (secours automatique si le NAS est arrêté).
+
+Côté Zot, l'extension `sync` doit télécharger **à la demande** et ranger
+chaque amont sous le préfixe correspondant (extrait de `config.json`) :
+
+```json
+"extensions": {
+  "sync": {
+    "enable": true,
+    "registries": [
+      { "urls": ["https://registry-1.docker.io"], "onDemand": true, "tlsVerify": true,
+        "content": [{ "prefix": "**", "destination": "/docker.io" }] },
+      { "urls": ["https://ghcr.io"], "onDemand": true, "tlsVerify": true,
+        "content": [{ "prefix": "**", "destination": "/ghcr.io" }] },
+      { "urls": ["https://registry.k8s.io"], "onDemand": true, "tlsVerify": true,
+        "content": [{ "prefix": "**", "destination": "/registry.k8s.io" }] },
+      { "urls": ["https://quay.io"], "onDemand": true, "tlsVerify": true,
+        "content": [{ "prefix": "**", "destination": "/quay.io" }] }
+    ]
+  }
+}
+```
+
+Docker Hub : ajouter `"credentialsFile"` (compte gratuit) relève la limite de
+téléchargements anonymes. Si ton Zot range déjà les images autrement (une
+instance ou un port par amont, sans préfixe), adapter les `rewrite` ou les
+endpoints dans `registries.yaml`.
+
+Vérifier depuis un nœud :
+
+```bash
+curl -s http://10.10.0.245:5000/v2/ && echo OK                    # API Zot
+curl -s http://10.10.0.245:5000/v2/docker.io/library/alpine/tags/list
+sudo k3s crictl pull docker.io/library/alpine:3.20                # passe par Zot
+curl -s http://10.10.0.245:5000/v2/_catalog                       # l'image doit apparaître
+```
+
+> Le flux nœuds → NAS est en HTTP clair sur le LAN (comme OpenBao). Les
+> images sont publiques, mais un équipement du LAN pourrait en servir une
+> modifiée. Avec un certificat sur Zot, passer en `https://` et déclarer la
+> CA dans `registries.yaml` (`configs: {"10.10.0.245:5000": {tls: {ca_file: …}}}`).
 
 Récupérer le kubeconfig :
 
@@ -207,7 +297,7 @@ metadata:
 spec:
   myASN: 65002            # À VÉRIFIER
   peerASN: 65000          # À VÉRIFIER
-  peerAddress: 10.10.0.1  # À VÉRIFIER : IP de l'OPNsense sur le VLAN des nœuds
+  peerAddress: 10.5.0.1   # OPNsense (passerelle des nœuds)
   bfdProfile: std
   # Ne PAS fixer routerID : chaque speaker doit utiliser l'IP de son nœud.
   # L'ancienne config avait router-id = IP du pare-feu → session BGP/BFD KO.
@@ -234,7 +324,7 @@ spec:
 
 ```
 router bgp 65000
- bgp router-id 10.10.0.1
+ bgp router-id 10.5.0.1
  no bgp ebgp-requires-policy
  neighbor metallb peer-group
  neighbor metallb remote-as 65002
