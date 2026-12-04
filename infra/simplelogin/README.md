@@ -104,22 +104,34 @@ personnalisés, qui doivent alors aussi être ajoutés en relayed domain dans Ma
 
 ### 5. NetBird (Mailu → Postfix)
 
-Même principe que les services du reverse proxy NetBird (cf. `infra/netbird/README.md`) :
+Même principe que les services du reverse proxy NetBird (cf. `infra/netbird/README.md`).
+Les règles côté NetBird sont créées par **`netbird-policy.sh`** (API REST, idempotent) :
 
-1. Installer le client NetBird sur le VPS Mailu (setup key dédiée, groupe
-   p.ex. `mailu`).
-2. Récupérer la ClusterIP du Postfix :
-   ```bash
-   kubectl -n simplelogin get svc simplelogin-postfix -o jsonpath='{.spec.clusterIP}{"\n"}'
-   ```
-3. Dashboard NetBird → *Networks* (celui routé par `netbird-k8s-router`) :
-   ajouter une ressource hôte `<ClusterIP>/32`.
-4. *Access Control* : politique **groupe `mailu` → cette ressource, TCP 25
-   uniquement**. C'est elle qui protège le relais : le trafic arrive masqueradé
-   en IP de pod (10.42.x, dans `MYNETWORKS`), donc tout pair autorisé ici peut
-   envoyer du courrier par ce Postfix. N'y mettre que Mailu.
-5. Depuis le VPS : `nc -vz <ClusterIP> 25` doit répondre (bannière Postfix).
-6. Si Mailu tourne en Docker, ses conteneurs passent par l'hôte : la route
+- groupe `mailu` + setup key one-off (24 h) pour enrôler le VPS ;
+- groupe `simplelogin-postfix` contenant la ressource `<ClusterIP>/32` du Network
+  routé par `netbird-k8s-router` ;
+- politique `mailu-to-simplelogin-smtp` : `mailu` → `simplelogin-postfix`, **TCP 25 uniquement**.
+
+```bash
+NB_TOKEN=nbp_xxx ./infra/simplelogin/netbird-policy.sh
+```
+
+`NB_TOKEN` : token d'accès personnel (Dashboard → Team → Users → service user
+admin → Create token). `NB_NETWORK=<nom>` s'il existe plusieurs Networks,
+`NO_SETUP_KEY=1` si le VPS est déjà enrôlé (l'ajouter alors au groupe `mailu`).
+La ClusterIP est lue avec `kubectl` (ou `POSTFIX_IP=<ip>`).
+
+Cette politique protège le relais : le trafic arrive masqueradé en IP de pod
+(10.42.x, dans `MYNETWORKS`), donc tout pair autorisé vers cette ressource peut
+envoyer du courrier par ce Postfix. Vérifier qu'aucune politique « All → All »
+n'est restée active. Côté Kubernetes, `allow-netbird-smtp`
+(`infra/network-policies/simplelogin.yaml`) n'ouvre le port 25 qu'au pod
+`netbird-router`.
+
+Tests :
+
+1. Depuis le VPS : `nc -vz <ClusterIP> 25` doit répondre (bannière Postfix).
+2. Si Mailu tourne en Docker, ses conteneurs passent par l'hôte : la route
    NetBird de l'hôte s'applique (vérifier avec `docker exec` dans le conteneur
    `smtp` : `nc -vz <ClusterIP> 25`).
 
