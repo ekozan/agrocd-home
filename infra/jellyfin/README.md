@@ -5,6 +5,7 @@
 | Node Feature Discovery (Helm 0.20.1) | `infra/16-node-feature-discovery.yaml` | 16 |
 | Règles NFD + plugin GPU Intel 0.37.3 | `infra/17-intel-gpu.yaml` → `infra/intel-gpu/` | 17 |
 | Jellyfin 10.11.11 | `infra/18-jellyfin.yaml` → `infra/jellyfin/` | 18 |
+| Login OIDC Zitadel (plugin SSO 4.0.0.4) | `infra/jellyfin/oidc.yaml` + initContainer `sso-plugin` | 18 |
 
 ```
 NFD worker ──labels──▶ nœud 7500T : intel.feature.node.kubernetes.io/gpu=true
@@ -161,6 +162,92 @@ Une fois validé, dans un même commit :
 Optionnel : reverse proxy NetBird `jellyfin.proxy.ffd.link` → désormais vers
 Traefik / le Service du cluster, plus vers `10.10.0.245:8096`.
 
+## 5. Login OIDC (Zitadel)
+
+Plugin communautaire **SSO Authentication** (9p4/jellyfin-plugin-sso,
+v4.0.0.4, compatible 10.11). L'initContainer `sso-plugin` :
+
+1. télécharge la release épinglée, vérifie son **sha256** et l'installe dans
+   `/config/plugins/SSO Authentication_<version>/` (rien à faire dans le
+   catalogue d'extensions) ;
+2. copie la configuration du fournisseur `zitadel` (Secret `jellyfin-oidc`,
+   généré par l'ExternalSecret de `oidc.yaml`) **seulement si elle n'existe
+   pas encore** : le plugin réécrit lui-même ce fichier.
+
+Sans le secret OpenBao, l'ExternalSecret reste en erreur, le Secret n'existe
+pas et **le pod ne démarre pas** : créer le secret avant la sync.
+
+### Zitadel
+
+1. Projet `Jellyfin` → application **Web**, flux *Code*, authentification
+   *Basic* (client secret). Redirect URIs (les deux pendant la validation) :
+   - `https://jellyfin-k3s.ffd.link/sso/OID/redirect/zitadel`
+   - `https://jellyfin.ffd.link/sso/OID/redirect/zitadel`
+2. Paramètres du projet : cocher **Assert Roles on Authentication** et
+   **Check authorization on Authentication** → seuls les utilisateurs ayant un
+   rôle sur le projet peuvent se connecter (le plugin ne filtre pas, `Roles`
+   vide).
+3. Rôles du projet : `jellyfin-user`, `jellyfin-admin` ; les attribuer
+   (*Authorizations*).
+4. OpenBao : `kv/kubernetes/jellyfin/zitadel` `{ client_id, client_secret }`.
+
+### Droits admin : claim `jellyfin_roles`
+
+Zitadel publie les rôles dans `urn:zitadel:iam:org:project:roles` sous forme
+d'**objet** (`{"jellyfin-admin": {...}}`) alors que le plugin attend une
+**liste**. Une Action Zitadel ajoute donc un claim plat `jellyfin_roles`
+(*Actions* de l'organisation, flux **Complement Token**, déclencheurs *Pre
+Userinfo creation* et *Pre access token creation*) :
+
+```js
+function jellyfinRoles(ctx, api) {
+  if (ctx.v1.user.grants == undefined || ctx.v1.user.grants.count == 0) {
+    return;
+  }
+  let roles = [];
+  ctx.v1.user.grants.grants.forEach(grant => {
+    grant.roles.forEach(role => roles.push(role));
+  });
+  api.v1.claims.setClaim('jellyfin_roles', roles);
+}
+```
+
+> ⚠️ À VÉRIFIER : syntaxe « Actions v1 ». Zitadel v4 la conserve mais pousse
+> les Actions v2 (webhooks) ; si l'entrée *Actions* n'apparaît plus dans la
+> console, il faut un petit service cible pour Actions v2.
+
+Sans cette Action, tout le monde se connecte en **utilisateur simple** (le
+plugin remet `IsAdministrator=false` à chaque connexion SSO) : garder le
+compte admin local créé par l'assistant.
+
+### Jellyfin
+
+- **Bouton de connexion** : *Tableau de bord → Général → Image de marque →
+  Avertissement de connexion* :
+  ```html
+  <form action="/sso/OID/start/zitadel">
+    <button class="raised block emby-button button-submit">Se connecter avec FFD Link</button>
+  </form>
+  ```
+- **Quick Connect** (*Tableau de bord → Général*) : à activer. Les applis TV
+  et mobiles n'ont pas de bouton SSO : l'appli affiche un code, validé dans
+  le navigateur une fois connecté (*Profil → Quick Connect*).
+- Vérifier : *Tableau de bord → Extensions* → « SSO Authentication 4.0.0.4 »
+  actif ; `https://<hôte>/sso/OID/start/zitadel` renvoie vers `idp.ffd.link`.
+
+### Modifier la configuration OIDC
+
+Soit dans l'UI du plugin (*Extensions → SSO Authentication*), soit en
+repartant de Git :
+
+```bash
+kubectl -n jellyfin exec deploy/jellyfin -- rm /config/plugins/configurations/SSO-Auth.xml
+kubectl -n jellyfin rollout restart deploy/jellyfin
+```
+
+(efface aussi les liens de comptes faits dans l'UI ; les comptes Jellyfin
+restent, retrouvés par nom d'utilisateur).
+
 ## Dépannage
 
 | Symptôme | Cause probable |
@@ -169,5 +256,7 @@ Traefik / le Service du cluster, plus vers `10.10.0.245:8096`.
 | Pod `Pending`, `didn't match node selector` | Label `gpu.ffd.link/intel-igpu` absent : vérifier `lspci -nn` (device ≠ 5912 ?) et les logs `nfd-worker` |
 | `Failed to open render node` / `vaInitialize failed` | GID `render` faux dans `supplementalGroups` |
 | Transcodage en échec seulement avec Low-Power | HuC non chargé (§ 1) |
-| Pod bloqué en `ContainerCreating`, `FailedMount` | Montage NFS refusé : voir § 2 |
+| Pod bloqué en `ContainerCreating`, `FailedMount` | Montage NFS refusé (§ 2) ou Secret `jellyfin-oidc` absent (§ 5) |
+| initContainer `sso-plugin` en erreur | Téléchargement GitHub impossible ou sha256 différent (release modifiée) : `kubectl -n jellyfin logs deploy/jellyfin -c sso-plugin` |
+| `redirect_uri` invalide côté Zitadel | Redirect URI absente de l'application, ou `http://` (vérifier `SchemeOverride`) |
 | Bibliothèque vide / `Permission denied` sur `/media` | Export NFS (réseaux autorisés) ou UID 568 sans droit de lecture |

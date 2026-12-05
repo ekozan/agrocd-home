@@ -6,6 +6,7 @@
 #   corrompt sur NFS). Cache (images) dans /config/cache.
 # - Transcodes : emptyDir (éphémère, purgé au redémarrage du pod).
 # - Médias : partage NFS du NAS (PV statique NFSv3), monté en LECTURE SEULE.
+# - Login OIDC Zitadel : plugin SSO installé par l'initContainer (oidc.yaml).
 # Prérequis nœuds / valeurs à vérifier : infra/jellyfin/README.md.
 ---
 apiVersion: v1
@@ -115,6 +116,56 @@ spec:
           - 993
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        # Plugin SSO (login OIDC Zitadel, cf. oidc.yaml) : téléchargé depuis la
+        # release GitHub ÉPINGLÉE et vérifié (sha256) avant installation, puis
+        # configuration initiale copiée si absente. Montée de version : changer
+        # SSO_VERSION + SSO_SHA256 (l'ancien répertoire est supprimé).
+        - name: sso-plugin
+          image: alpine:3.22
+          env:
+            - name: SSO_VERSION
+              value: "4.0.0.4"   # targetAbi 10.11.0.0
+            - name: SSO_SHA256
+              value: c09f16ba31059a434ddd7f811e4f9608d4b4c4514cc80a5bf1ca33bee61e1107
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              dir="/config/plugins/SSO Authentication_${SSO_VERSION}"
+              if [ ! -f "$dir/SSO-Auth.dll" ]; then
+                url="https://github.com/9p4/jellyfin-plugin-sso/releases/download/v${SSO_VERSION}/sso-authentication_${SSO_VERSION}.zip"
+                wget -q -O /tmp/sso.zip "$url"
+                echo "${SSO_SHA256}  /tmp/sso.zip" | sha256sum -c -
+                rm -rf "/config/plugins/SSO Authentication_"*
+                mkdir -p "$dir"
+                unzip -o -q /tmp/sso.zip -d "$dir"
+                echo "plugin SSO ${SSO_VERSION} installé"
+              fi
+              mkdir -p /config/plugins/configurations
+              if [ ! -f /config/plugins/configurations/SSO-Auth.xml ]; then
+                cp /seed/SSO-Auth.xml /config/plugins/configurations/SSO-Auth.xml
+                echo "configuration SSO initiale copiée"
+              fi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: sso-seed
+              mountPath: /seed
+              readOnly: true
+            - name: init-tmp
+              mountPath: /tmp
       containers:
         - name: jellyfin
           image: jellyfin/jellyfin:10.11.11
@@ -178,6 +229,15 @@ spec:
         - name: transcodes
           emptyDir:
             sizeLimit: 30Gi
+        - name: sso-seed
+          secret:
+            secretName: jellyfin-oidc
+            items:
+              - key: SSO-Auth.xml
+                path: SSO-Auth.xml
+        - name: init-tmp
+          emptyDir:
+            sizeLimit: 64Mi
         - name: media
           persistentVolumeClaim:
             claimName: jellyfin-media
