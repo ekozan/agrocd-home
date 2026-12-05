@@ -1,0 +1,55 @@
+# Node Feature Discovery (NFD) : publie le matériel de chaque nœud en labels
+# (PCI, CPU, modules noyau…). Sert ici à repérer les nœuds équipés d'un iGPU
+# Intel (i5-7500T → HD Graphics 630) pour y placer le plugin GPU Intel et
+# Jellyfin. Les règles propres au cluster sont dans infra/intel-gpu/
+# (NodeFeatureRule).
+#
+# ⚠️ Nouveau dépôt Helm : ajouté à appproject.yaml, à réappliquer À LA MAIN
+# avant la sync (kubectl apply -f appproject.yaml).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: node-feature-discovery
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "16"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: homelab
+  destination:
+    server: "https://kubernetes.default.svc"
+    namespace: node-feature-discovery
+  sources:
+    - repoURL: https://kubernetes-sigs.github.io/node-feature-discovery/charts
+      chart: node-feature-discovery
+      targetRevision: 0.20.1
+      helm:
+        releaseName: nfd
+        valuesObject:
+          # Job hook post-delete : inutile sous ArgoCD (labels nettoyés par le gc).
+          postDeleteCleanup: false
+          master:
+            resources:
+              requests: {cpu: 10m, memory: 64Mi}
+              limits: {memory: 256Mi}
+          worker:
+            resources:
+              requests: {cpu: 5m, memory: 32Mi}
+              limits: {memory: 128Mi}
+          gc:
+            resources:
+              requests: {cpu: 5m, memory: 32Mi}
+              limits: {memory: 128Mi}
+  syncPolicy:
+    # Le worker NFD monte /sys, /proc, /usr/lib… en hostPath → privileged.
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: privileged
+    syncOptions:
+      - CreateNamespace=true
+      # CRD NodeFeature / NodeFeatureRule volumineuses.
+      - ServerSideApply=true
+    automated:
+      prune: true
+      selfHeal: true

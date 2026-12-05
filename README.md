@@ -16,6 +16,7 @@ Kubernetes Cluster
 ├── AI/LLM          → LiteLLM (proxy API multi-modèles) + Kelos (agents de code IA)
 ├── Chat            → Tuwunel (homeserver Matrix léger en Rust)
 ├── Bureautique     → OxiCloud (stockage) + Euro-Office (édition docs / WOPI)
+├── Multimédia      → Jellyfin (transcodage Quick Sync, iGPU Intel des nœuds i5-7500T)
 └── VPN             → NetBird (overlay WireGuard) + reverse proxy NetBird
 ```
 
@@ -38,6 +39,7 @@ Kubernetes Cluster
 | NetBird (dashboard, management, signal, relay) | `https://netbird.ffd.link` |
 | Reverse proxy NetBird | `https://*.proxy.ffd.link` (TLS passthrough Traefik) |
 | Kelos Console | `https://kelos.proxy.ffd.link` (reverse proxy NetBird uniquement) |
+| Jellyfin (cluster, validation) | `https://jellyfin-k3s.ffd.link` (LAN + NetBird) — `jellyfin.ffd.link` reste sur le NAS jusqu'à la bascule, cf. `infra/jellyfin/README.md` |
 
 ---
 
@@ -124,6 +126,9 @@ L'infrastructure est déployée en vagues successives grâce à l'annotation `ar
 | `11` | Euro-Office (`office.ffd.link`) |
 | `12` | Resource Policies — LimitRanges + PriorityClasses (app `./init`) |
 | `13` | NetBird + reverse proxy (`netbird.ffd.link`, `*.proxy.ffd.link`) |
+| `16` | Node Feature Discovery (labels matériels des nœuds) |
+| `17` | Plugin GPU Intel (`gpu.intel.com/i915`, nœuds i5-7500T) |
+| `18` | Jellyfin (`infra/jellyfin/README.md`) |
 
 Les services dev (Coder, LiteLLM) et chat (Matrix) sont gérés indépendamment via `dev.yaml` et `chat.yaml`.
 
