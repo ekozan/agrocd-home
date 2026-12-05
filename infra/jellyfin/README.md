@@ -1,0 +1,160 @@
+# Jellyfin sur k3s — transcodage matériel Intel Quick Sync (i5-7500T)
+
+| Élément | Fichier | Wave (app `infra`) |
+|---------|---------|------|
+| Node Feature Discovery (Helm 0.20.1) | `infra/16-node-feature-discovery.yaml` | 16 |
+| Règles NFD + plugin GPU Intel 0.37.3 | `infra/17-intel-gpu.yaml` → `infra/intel-gpu/` | 17 |
+| Jellyfin 10.11.11 | `infra/18-jellyfin.yaml` → `infra/jellyfin/` | 18 |
+
+```
+NFD worker ──labels──▶ nœud 7500T : intel.feature.node.kubernetes.io/gpu=true
+                                    gpu.ffd.link/intel-igpu=hd630
+intel-gpu-plugin (DaemonSet sur ces nœuds) ──▶ ressource gpu.intel.com/i915 (×2)
+Jellyfin (nodeSelector hd630 + requête gpu.intel.com/i915: 1)
+   └─ /dev/dri/renderD128 monté par le plugin → ffmpeg QSV / VA-API
+```
+
+L'iGPU du i5-7500T est une **HD Graphics 630** (Kaby Lake, Gen9.5, PCI
+`8086:5912`). Capacités utiles à Jellyfin :
+
+| Codec | Décodage | Encodage |
+|-------|----------|----------|
+| H.264 | ✅ | ✅ |
+| HEVC 8 bits | ✅ | ✅ |
+| HEVC 10 bits | ✅ | ❌ |
+| VP9 8/10 bits | ✅ | ❌ (Jellyfin n'encode pas en VP9) |
+| MPEG-2, VC-1 | ✅ | — |
+| AV1 | ❌ (logiciel) | ❌ |
+
+Un 7500T tient en général plusieurs transcodages 1080p simultanés, et 1 à 2
+flux 4K HDR → SDR avec tone mapping.
+
+---
+
+## 1. Prérequis sur chaque nœud 7500T
+
+```bash
+# Pilote i915 chargé et nœud de rendu présent
+lsmod | grep i915
+ls -l /dev/dri/                      # card0 + renderD128, groupe render
+lspci -nn | grep -i vga              # … [8086:5912] → HD 630
+
+# GID du groupe render : doit être LE MÊME sur tous les nœuds 7500T
+getent group render                  # ex. render:x:993:
+```
+
+Reporter ce GID dans `supplementalGroups` de `infra/jellyfin/jellyfin.yaml`
+(valeur par défaut `993`). S'il diffère d'un nœud à l'autre, l'aligner
+(`groupmod -g <gid> render` puis redémarrage) ou garder le nœud hors de
+Jellyfin.
+
+### Firmware GuC/HuC (encodage « Low-Power »)
+
+Sur Kaby Lake, l'encodeur basse consommation (VDEnc) exige le firmware HuC,
+chargé seulement avec `enable_guc=2` :
+
+```bash
+echo "options i915 enable_guc=2" | sudo tee /etc/modprobe.d/i915.conf
+sudo update-initramfs -u && sudo reboot      # un nœud à la fois (drain)
+# Vérifier :
+sudo cat /sys/kernel/debug/dri/0/gt/uc/huc_info | head -3   # status: RUNNING
+sudo dmesg | grep -iE "huc|guc"
+```
+
+Firmware absent : paquet `linux-firmware` (Ubuntu). Sans HuC, laisser
+**« Enable Intel Low-Power encoders »** décoché dans Jellyfin (§ 3).
+
+> Ubuntu Server ne charge parfois pas `i915` sans écran branché si le BIOS
+> désactive l'iGPU « headless » : vérifier dans le BIOS que l'iGPU est
+> **activé** (pas « Auto ») et la mémoire partagée ≥ 64 Mo.
+
+## 2. Valeurs à vérifier avant le merge (`⚠️ À VÉRIFIER`)
+
+| Valeur | Fichier | Défaut |
+|--------|---------|--------|
+| GID `render` des nœuds | `jellyfin.yaml` → `supplementalGroups` | `993` |
+| UID/GID qui lisent les médias | `jellyfin.yaml` → `runAsUser/runAsGroup/fsGroup` | `568` (`apps` TrueNAS) |
+| Export NFS des médias | `jellyfin.yaml` → volume `media` | `10.10.0.245:/mnt/tank/media` |
+
+Le partage NFS doit autoriser les IP des nœuds (`10.5.0.0/24`) et être lisible
+par l'UID choisi. Test depuis un nœud :
+
+```bash
+sudo mount -t nfs -o ro 10.10.0.245:/mnt/tank/media /mnt && ls /mnt && sudo umount /mnt
+```
+
+AppProject : un nouveau dépôt Helm (NFD) y a été ajouté → **à réappliquer à
+la main avant la sync** :
+
+```bash
+kubectl apply -f appproject.yaml
+```
+
+## 3. Vérifier le déploiement
+
+```bash
+# Labels NFD posés sur les nœuds 7500T
+kubectl get nodes -L intel.feature.node.kubernetes.io/gpu,gpu.ffd.link/intel-igpu
+
+# Plugin GPU présent sur ces nœuds, ressource annoncée
+kubectl -n intel-gpu get pods -o wide
+kubectl get nodes -o custom-columns='NODE:.metadata.name,GPU:.status.allocatable.gpu\.intel\.com/i915'
+
+# Jellyfin placé sur un nœud 7500T, GPU visible et accessible
+kubectl -n jellyfin get pods -o wide
+kubectl -n jellyfin exec deploy/jellyfin -- ls -l /dev/dri
+kubectl -n jellyfin exec deploy/jellyfin -- id                      # groupe 993 présent
+kubectl -n jellyfin exec deploy/jellyfin -- /usr/lib/jellyfin-ffmpeg/vainfo --display drm --device /dev/dri/renderD128
+#   → « Driver version: Intel iHD driver … » + profils VAEntrypointVLD/EncSlice
+```
+
+Puis `https://jellyfin-k3s.ffd.link` (LAN / NetBird), assistant de première
+configuration, et **Tableau de bord → Lecture → Transcodage** :
+
+| Réglage | Valeur |
+|---------|--------|
+| Accélération matérielle | **Intel QuickSync (QSV)** |
+| Périphérique QSV | `/dev/dri/renderD128` |
+| Décodage matériel | H264, HEVC, MPEG2, VC1, VP8, VP9, **HEVC 10 bits**, **VP9 10 bits** (pas AV1) |
+| Encodeurs Low-Power Intel | ✅ si HuC RUNNING (§ 1), sinon ❌ |
+| Autoriser l'encodage HEVC | ✅ (8 bits uniquement sur cette génération) |
+| Autoriser l'encodage AV1 | ❌ |
+| Tone mapping | ✅ (OpenCL), algorithme BT.2390 |
+| Chemin des transcodages | `/config/cache/transcodes` (emptyDir, défaut) |
+
+Test : lire un film en forçant une qualité basse ; dans le tableau de bord, la
+session doit afficher « Transcodage (matériel) ». Côté nœud :
+`sudo intel_gpu_top` (paquet `intel-gpu-tools`) → moteur *Video* actif.
+
+## 4. Bascule depuis le Jellyfin du NAS
+
+Le nouveau Jellyfin démarre **vide** sur `jellyfin-k3s.ffd.link` ;
+`jellyfin.ffd.link` pointe toujours sur le NAS. Deux options :
+
+- **Repartir de zéro** (le plus simple) : recréer bibliothèques et comptes ;
+  l'état de lecture se perd (ou passer par un plugin d'export).
+- **Migrer `/config`** : arrêter Jellyfin sur le NAS, copier son répertoire de
+  configuration dans le PVC (`kubectl -n jellyfin scale deploy/jellyfin --replicas=0`,
+  pod temporaire montant `jellyfin-config`, `rsync`), puis aligner les chemins
+  des bibliothèques sur `/media/...`. Même version de Jellyfin des deux côtés
+  (10.11.x) pour éviter une migration de base à l'envers.
+
+Une fois validé, dans un même commit :
+
+1. `infra/serviceredirect/ingress.yaml` : retirer la règle `jellyfin.ffd.link`
+   de `homeserveringress` (et le port `jellyfin` de `nasv2.yaml` si plus utilisé) ;
+2. `infra/jellyfin/jellyfin.yaml` : Ingress `host: jellyfin.ffd.link` ;
+3. arrêter Jellyfin sur le NAS.
+
+Optionnel : reverse proxy NetBird `jellyfin.proxy.ffd.link` → désormais vers
+Traefik / le Service du cluster, plus vers `10.10.0.245:8096`.
+
+## Dépannage
+
+| Symptôme | Cause probable |
+|----------|----------------|
+| Pod Jellyfin `Pending`, `Insufficient gpu.intel.com/i915` | Plugin absent du nœud (label NFD manquant : i915 non chargé) ou iGPU déjà pris par 2 pods |
+| Pod `Pending`, `didn't match node selector` | Label `gpu.ffd.link/intel-igpu` absent : vérifier `lspci -nn` (device ≠ 5912 ?) et les logs `nfd-worker` |
+| `Failed to open render node` / `vaInitialize failed` | GID `render` faux dans `supplementalGroups` |
+| Transcodage en échec seulement avec Low-Power | HuC non chargé (§ 1) |
+| Bibliothèque vide / `Permission denied` sur `/media` | Export NFS (réseaux autorisés) ou UID 568 sans droit de lecture |

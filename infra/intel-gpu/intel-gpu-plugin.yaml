@@ -1,0 +1,93 @@
+# DaemonSet du plugin GPU Intel, vendoré depuis
+# intel-device-plugins-for-kubernetes v0.37.3 :
+#   deployments/gpu_plugin/base + overlays/nfd_labeled_nodes
+# Ajouts : namespace, -shared-dev-num, priorityClass.
+#
+# Ressource publiée par nœud : `gpu.intel.com/i915` (× shared-dev-num).
+# Le plugin monte /dev/dri/renderD128 (+ card0) dans les pods qui la demandent.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: intel-gpu-plugin
+  namespace: intel-gpu
+  labels:
+    app: intel-gpu-plugin
+spec:
+  selector:
+    matchLabels:
+      app: intel-gpu-plugin
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app: intel-gpu-plugin
+    spec:
+      automountServiceAccountToken: false
+      # Sans plugin, plus de GPU pour Jellyfin : évincé en dernier.
+      priorityClassName: homelab-critical
+      containers:
+        - name: intel-gpu-plugin
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: HOST_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+          image: intel/intel-gpu-plugin:0.37.3
+          imagePullPolicy: IfNotPresent
+          args:
+            - -prefix=/host
+            - -enable-monitoring
+            - -v=2
+            # Nombre de pods pouvant partager l'iGPU d'un nœud (QSV est
+            # multi-sessions). 2 : Jellyfin + un autre consommateur éventuel
+            # (ex. reconnaissance d'images d'une photothèque).
+            - -shared-dev-num=2
+          securityContext:
+            seLinuxOptions:
+              type: "container_device_plugin_t"
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests:
+              memory: "45Mi"
+              cpu: 40m
+            limits:
+              memory: "115Mi"
+              cpu: 100m
+          volumeMounts:
+            - name: devfs
+              mountPath: /host/dev
+              readOnly: true
+              recursiveReadOnly: IfPossible
+            - name: kubeletsockets
+              mountPath: /var/lib/kubelet/device-plugins
+            - name: cdipath
+              mountPath: /var/run/cdi
+      volumes:
+        - name: devfs
+          hostPath:
+            path: /dev
+            type: Directory
+        - name: kubeletsockets
+          hostPath:
+            path: /var/lib/kubelet/device-plugins
+        - name: cdipath
+          hostPath:
+            path: /var/run/cdi
+            type: DirectoryOrCreate
+      nodeSelector:
+        kubernetes.io/arch: amd64
+        intel.feature.node.kubernetes.io/gpu: "true"

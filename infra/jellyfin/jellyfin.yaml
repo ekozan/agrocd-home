@@ -1,0 +1,214 @@
+# Jellyfin — serveur multimédia, transcodage matériel Intel Quick Sync.
+#
+# - GPU : `gpu.intel.com/i915: 1` (plugin infra/intel-gpu) + nodeSelector
+#   `gpu.ffd.link/intel-igpu=hd630` → uniquement les nœuds i5-7500T.
+# - /config : base SQLite + métadonnées → Longhorn (jamais sur NFS : SQLite
+#   corrompt sur NFS). Cache (images) dans /config/cache.
+# - Transcodes : emptyDir (éphémère, purgé au redémarrage du pod).
+# - Médias : partage NFS du NAS, monté en LECTURE SEULE.
+# Prérequis nœuds / valeurs à vérifier : infra/jellyfin/README.md.
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: jellyfin-config
+  namespace: jellyfin
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jellyfin
+  namespace: jellyfin
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  replicas: 1
+  # Volume RWO + base SQLite : jamais deux pods en même temps.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: jellyfin
+  template:
+    metadata:
+      labels:
+        app: jellyfin
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        gpu.ffd.link/intel-igpu: hd630
+      securityContext:
+        # ⚠️ À VÉRIFIER : UID/GID propriétaires des médias sur le NAS
+        # (568 = utilisateur `apps` des applications TrueNAS SCALE).
+        runAsNonRoot: true
+        runAsUser: 568
+        runAsGroup: 568
+        fsGroup: 568
+        fsGroupChangePolicy: OnRootMismatch
+        # ⚠️ À VÉRIFIER : GID du groupe `render` sur les nœuds 7500T
+        # (`getent group render`), IDENTIQUE sur tous ces nœuds. Le plugin
+        # monte /dev/dri/renderD128 avec ses droits hôte (root:render 0660) :
+        # sans ce groupe, ffmpeg échoue (« Failed to open render node »).
+        supplementalGroups:
+          - 993
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: jellyfin
+          image: jellyfin/jellyfin:10.11.11
+          ports:
+            - name: http
+              containerPort: 8096
+          env:
+            - name: JELLYFIN_PublishedServerUrl
+              value: "https://jellyfin.ffd.link"
+            - name: JELLYFIN_CACHE_DIR
+              value: /config/cache
+            - name: TZ
+              value: Europe/Paris
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            # Racine en lecture seule : à tester (polices, /tmp ffmpeg…).
+            # readOnlyRootFilesystem: true
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+              gpu.intel.com/i915: 1
+            limits:
+              # Pas de limite CPU (convention du repo) : le scan de bibliothèque
+              # et le transcodage logiciel de secours en profitent.
+              memory: 4Gi
+              gpu.intel.com/i915: 1
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: transcodes
+              mountPath: /config/cache/transcodes
+            - name: media
+              mountPath: /media
+              readOnly: true
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            # Migrations de base au premier démarrage / après une montée de version.
+            failureThreshold: 60
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 15
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: jellyfin-config
+        - name: transcodes
+          emptyDir:
+            sizeLimit: 30Gi
+        - name: media
+          # ⚠️ À VÉRIFIER : chemin d'export NFS des médias sur le NAS. Le NAS
+          # doit autoriser 10.5.0.0/24 (nœuds) dans les réseaux de l'export.
+          nfs:
+            server: 10.10.0.245
+            path: /mnt/tank/media
+            readOnly: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: jellyfin
+  namespace: jellyfin
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  selector:
+    app: jellyfin
+  ports:
+    - name: http
+      port: 8096
+      targetPort: http
+---
+# Hôte TEMPORAIRE pendant la validation : jellyfin.ffd.link pointe encore vers
+# le NAS (homeserveringress, infra/serviceredirect). Bascule : README § 4.
+# Accès LAN + NetBird uniquement, comme le Jellyfin actuel.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: jellyfin
+  namespace: jellyfin
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    # CROWDSEC-OFF (temporaire, mise à jour CrowdSec) — valeur cible :
+    #   router.middlewares: traefik-crowdsec@kubernetescrd,traefik-local-only-cluster@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: traefik-local-only-cluster@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: jellyfin-k3s.ffd.link
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: jellyfin
+                port:
+                  number: 8096
+  tls:
+    - hosts:
+        - '*.ffd.link'
+      secretName: ffd-link-tls
+---
+# default-deny ingress dans le namespace, puis Traefik → Jellyfin.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: jellyfin
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-traefik
+  namespace: jellyfin
+spec:
+  podSelector:
+    matchLabels:
+      app: jellyfin
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+      ports:
+        - protocol: TCP
+          port: 8096

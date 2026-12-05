@@ -1,0 +1,33 @@
+# Jellyfin dans le cluster, transcodage matériel Intel Quick Sync (iGPU HD 630
+# des nœuds i5-7500T). Remplace à terme le Jellyfin du NAS (10.10.0.245:8096) :
+# procédure de bascule dans infra/jellyfin/README.md.
+# Après le plugin GPU (wave 17) : le pod demande `gpu.intel.com/i915`.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: jellyfin
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "18"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: homelab
+  source:
+    repoURL: https://github.com/ekozan/agrocd-home.git
+    targetRevision: HEAD
+    path: ./infra/jellyfin
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: jellyfin
+  syncPolicy:
+    managedNamespaceMetadata:
+      labels:
+        # Pod Security Admission — phase A : inventaire sans blocage (warn + audit).
+        pod-security.kubernetes.io/warn: restricted
+        pod-security.kubernetes.io/audit: restricted
+    syncOptions:
+      - CreateNamespace=true
+    automated:
+      prune: true
+      selfHeal: true
