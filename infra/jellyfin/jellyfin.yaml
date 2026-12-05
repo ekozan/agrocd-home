@@ -56,8 +56,8 @@ spec:
     - noatime
   nfs:
     server: 10.10.0.245
-    # ⚠️ À VÉRIFIER : chemin exact donné par `showmount -e 10.10.0.245`.
-    path: /mnt/tank/media
+    # Partage TrueNAS « jellyfin-media » (lecture seule côté NAS).
+    path: /mnt/Erebor/arr/media
     readOnly: true
 ---
 apiVersion: v1

@@ -75,14 +75,14 @@ Firmware absent : paquet `linux-firmware` (Ubuntu). Sans HuC, laisser
 |--------|---------|--------|
 | GID `render` des nœuds | `jellyfin.yaml` → `supplementalGroups` | `991` (relevé) — à revérifier sur chaque nœud 7500T |
 | UID/GID qui lisent les médias | `jellyfin.yaml` → `runAsUser/runAsGroup/fsGroup` | `568` (`apps` TrueNAS) |
-| Export NFS des médias | `jellyfin.yaml` → PV `jellyfin-media` | `10.10.0.245:/mnt/tank/media` (NFSv3) |
+| Export NFS des médias | `jellyfin.yaml` → PV `jellyfin-media` | `10.10.0.245:/mnt/Erebor/arr/media` (partage TrueNAS `jellyfin-media`, NFSv3) |
 
 Le partage NFS doit autoriser les IP des nœuds (`10.5.0.0/24`) et être lisible
 par l'UID choisi. Test depuis un nœud 7500T, avec les mêmes options que le PV :
 
 ```bash
 showmount -e 10.10.0.245                     # chemin exact + réseaux autorisés
-sudo mount -v -t nfs -o ro,nfsvers=3,nolock 10.10.0.245:/mnt/tank/media /mnt && ls /mnt && sudo umount /mnt
+sudo mount -v -t nfs -o ro,nfsvers=3,nolock 10.10.0.245:/mnt/Erebor/arr/media /mnt && ls /mnt && sudo umount /mnt
 ```
 
 | Erreur de montage | Correction |
