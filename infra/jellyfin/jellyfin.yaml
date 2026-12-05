@@ -5,7 +5,7 @@
 # - /config : base SQLite + métadonnées → Longhorn (jamais sur NFS : SQLite
 #   corrompt sur NFS). Cache (images) dans /config/cache.
 # - Transcodes : emptyDir (éphémère, purgé au redémarrage du pod).
-# - Médias : partage NFS du NAS, monté en LECTURE SEULE.
+# - Médias : partage NFS du NAS (PV statique NFSv3), monté en LECTURE SEULE.
 # Prérequis nœuds / valeurs à vérifier : infra/jellyfin/README.md.
 ---
 apiVersion: v1
@@ -22,6 +22,58 @@ spec:
   resources:
     requests:
       storage: 20Gi
+---
+# Médias du NAS : PV NFS statique (pas de provisionnement dynamique, le partage
+# existe déjà). PV plutôt que volume `nfs:` inline pour fixer les options de
+# montage. Le montage est fait par le kubelet du nœud (nfs-common) : l'export
+# doit autoriser les IP des NŒUDS (10.5.0.0/24), pas celles des pods.
+# Retain + lecture seule : supprimer le PV/PVC ne touche jamais aux médias.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: jellyfin-media
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  capacity:
+    storage: 1Ti   # indicatif (NFS n'applique pas de quota)
+  accessModes:
+    - ReadOnlyMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: jellyfin
+    name: jellyfin-media
+  mountOptions:
+    # v3 comme democratic-csi (infra/04 - truenassotrage.yaml), qui fonctionne
+    # déjà des nœuds vers le NAS. nolock : en lecture seule, pas besoin du
+    # verrouillage NLM (qui exige des connexions entrantes vers le nœud,
+    # refusées par UFW).
+    - nfsvers=3
+    - nolock
+    - ro
+    - noatime
+  nfs:
+    server: 10.10.0.245
+    # ⚠️ À VÉRIFIER : chemin exact donné par `showmount -e 10.10.0.245`.
+    path: /mnt/tank/media
+    readOnly: true
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: jellyfin-media
+  namespace: jellyfin
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  accessModes:
+    - ReadOnlyMany
+  storageClassName: ""
+  volumeName: jellyfin-media
+  resources:
+    requests:
+      storage: 1Ti
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -127,11 +179,8 @@ spec:
           emptyDir:
             sizeLimit: 30Gi
         - name: media
-          # ⚠️ À VÉRIFIER : chemin d'export NFS des médias sur le NAS. Le NAS
-          # doit autoriser 10.5.0.0/24 (nœuds) dans les réseaux de l'export.
-          nfs:
-            server: 10.10.0.245
-            path: /mnt/tank/media
+          persistentVolumeClaim:
+            claimName: jellyfin-media
             readOnly: true
 ---
 apiVersion: v1

@@ -74,14 +74,26 @@ Firmware absent : paquet `linux-firmware` (Ubuntu). Sans HuC, laisser
 |--------|---------|--------|
 | GID `render` des nœuds | `jellyfin.yaml` → `supplementalGroups` | `993` |
 | UID/GID qui lisent les médias | `jellyfin.yaml` → `runAsUser/runAsGroup/fsGroup` | `568` (`apps` TrueNAS) |
-| Export NFS des médias | `jellyfin.yaml` → volume `media` | `10.10.0.245:/mnt/tank/media` |
+| Export NFS des médias | `jellyfin.yaml` → PV `jellyfin-media` | `10.10.0.245:/mnt/tank/media` (NFSv3) |
 
 Le partage NFS doit autoriser les IP des nœuds (`10.5.0.0/24`) et être lisible
-par l'UID choisi. Test depuis un nœud :
+par l'UID choisi. Test depuis un nœud 7500T, avec les mêmes options que le PV :
 
 ```bash
-sudo mount -t nfs -o ro 10.10.0.245:/mnt/tank/media /mnt && ls /mnt && sudo umount /mnt
+showmount -e 10.10.0.245                     # chemin exact + réseaux autorisés
+sudo mount -v -t nfs -o ro,nfsvers=3,nolock 10.10.0.245:/mnt/tank/media /mnt && ls /mnt && sudo umount /mnt
 ```
+
+| Erreur de montage | Correction |
+|---|---|
+| `access denied by server` | TrueNAS → *Shares → NFS* → le partage → *Networks* : ajouter `10.5.0.0/24` |
+| `No such file or directory` | Chemin du PV = celui de `showmount -e` |
+| Timeout | Règle OPNsense `10.5.0.0/24 → 10.10.0.245` : 111 et 2049 TCP/UDP + ports `mountd` (`rpcinfo -p 10.10.0.245`) |
+| `Permission denied` sur `ls` | Droits du dataset, ou *Mapall* vers le propriétaire des médias |
+
+Tant que le montage échoue, le pod Jellyfin reste en `ContainerCreating`
+(`kubectl -n jellyfin describe pod` → événement `FailedMount`) ; le reste
+(NFD, plugin GPU) se déploie normalement.
 
 AppProject : un nouveau dépôt Helm (NFD) y a été ajouté → **à réappliquer à
 la main avant la sync** :
@@ -157,4 +169,5 @@ Traefik / le Service du cluster, plus vers `10.10.0.245:8096`.
 | Pod `Pending`, `didn't match node selector` | Label `gpu.ffd.link/intel-igpu` absent : vérifier `lspci -nn` (device ≠ 5912 ?) et les logs `nfd-worker` |
 | `Failed to open render node` / `vaInitialize failed` | GID `render` faux dans `supplementalGroups` |
 | Transcodage en échec seulement avec Low-Power | HuC non chargé (§ 1) |
+| Pod bloqué en `ContainerCreating`, `FailedMount` | Montage NFS refusé : voir § 2 |
 | Bibliothèque vide / `Permission denied` sur `/media` | Export NFS (réseaux autorisés) ou UID 568 sans droit de lecture |
