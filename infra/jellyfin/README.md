@@ -41,11 +41,11 @@ ls -l /dev/dri/                      # card0 + renderD128, groupe render
 lspci -nn | grep -i vga              # … [8086:5912] → HD 630
 
 # GID du groupe render : doit être LE MÊME sur tous les nœuds 7500T
-getent group render                  # ex. render:x:993:
+getent group render                  # attendu : render:x:991:
 ```
 
 Reporter ce GID dans `supplementalGroups` de `infra/jellyfin/jellyfin.yaml`
-(valeur par défaut `993`). S'il diffère d'un nœud à l'autre, l'aligner
+(valeur actuelle `991`). S'il diffère d'un nœud à l'autre, l'aligner
 (`groupmod -g <gid> render` puis redémarrage) ou garder le nœud hors de
 Jellyfin.
 
@@ -73,7 +73,7 @@ Firmware absent : paquet `linux-firmware` (Ubuntu). Sans HuC, laisser
 
 | Valeur | Fichier | Défaut |
 |--------|---------|--------|
-| GID `render` des nœuds | `jellyfin.yaml` → `supplementalGroups` | `993` |
+| GID `render` des nœuds | `jellyfin.yaml` → `supplementalGroups` | `991` (relevé) — à revérifier sur chaque nœud 7500T |
 | UID/GID qui lisent les médias | `jellyfin.yaml` → `runAsUser/runAsGroup/fsGroup` | `568` (`apps` TrueNAS) |
 | Export NFS des médias | `jellyfin.yaml` → PV `jellyfin-media` | `10.10.0.245:/mnt/tank/media` (NFSv3) |
 
@@ -116,7 +116,7 @@ kubectl get nodes -o custom-columns='NODE:.metadata.name,GPU:.status.allocatable
 # Jellyfin placé sur un nœud 7500T, GPU visible et accessible
 kubectl -n jellyfin get pods -o wide
 kubectl -n jellyfin exec deploy/jellyfin -- ls -l /dev/dri
-kubectl -n jellyfin exec deploy/jellyfin -- id                      # groupe 993 présent
+kubectl -n jellyfin exec deploy/jellyfin -- id                      # groupe 991 présent
 kubectl -n jellyfin exec deploy/jellyfin -- /usr/lib/jellyfin-ffmpeg/vainfo --display drm --device /dev/dri/renderD128
 #   → « Driver version: Intel iHD driver … » + profils VAEntrypointVLD/EncSlice
 ```

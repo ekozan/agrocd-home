@@ -108,12 +108,13 @@ spec:
         runAsGroup: 568
         fsGroup: 568
         fsGroupChangePolicy: OnRootMismatch
-        # ⚠️ À VÉRIFIER : GID du groupe `render` sur les nœuds 7500T
-        # (`getent group render`), IDENTIQUE sur tous ces nœuds. Le plugin
+        # GID du groupe `render` des nœuds 7500T (`getent group render` →
+        # render:x:991, relevé le 2026-12-05) : doit rester IDENTIQUE sur tous
+        # ces nœuds (à revérifier sur chaque nouveau nœud). Le plugin
         # monte /dev/dri/renderD128 avec ses droits hôte (root:render 0660) :
         # sans ce groupe, ffmpeg échoue (« Failed to open render node »).
         supplementalGroups:
-          - 993
+          - 991
         seccompProfile:
           type: RuntimeDefault
       initContainers:
