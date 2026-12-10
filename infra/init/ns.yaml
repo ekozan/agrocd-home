@@ -38,3 +38,15 @@ metadata:
   labels:
     pod-security.kubernetes.io/warn: baseline
     pod-security.kubernetes.io/audit: baseline
+---
+# Namespace SimpleLogin (alias e-mail @ffd.link, UI sl.ffd.link). Créé tôt
+# (wave -1) pour la réplication des secrets (simplelogin-db, pg-main-ca,
+# ffd-link-tls) et l'app network-policies (wave 8), avant l'app simplelogin
+# (wave 15). Postfix écoute sur le port 25 (privilégié) en root → PSA baseline.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: simplelogin
+  labels:
+    pod-security.kubernetes.io/warn: baseline
+    pod-security.kubernetes.io/audit: baseline

@@ -1,0 +1,324 @@
+# SimpleLogin — application (simplelogin/app-ci:v4.83.7).
+# Trois processus issus de la même image, partageant config/secrets :
+#   - simplelogin-web            : UI + API (gunicorn :7777) → sl.ffd.link
+#   - simplelogin-email-handler  : reçoit les mails de Postfix (:20381) et les
+#                                  renvoie (signés DKIM) via Postfix :25 → Mailu
+#   - simplelogin-job-runner     : tâches de fond (imports, suppressions, …)
+# Postfix (MX) est dans postfix.yaml.
+# PersistentVolumeClaim — uploads locaux (LOCAL_FILE_UPLOAD), partagé web/job-runner.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: simplelogin-upload
+  namespace: simplelogin
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: freenas-nfs-csi
+  resources:
+    requests:
+      storage: 2Gi
+---
+# Web (UI + API). L'initContainer applique les migrations à chaque déploiement.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: simplelogin-web
+  namespace: simplelogin
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: simplelogin-web
+  template:
+    metadata:
+      labels:
+        app: simplelogin-web
+    spec:
+      # Migrations du schéma puis enregistrement du domaine d'alias (idempotent).
+      initContainers:
+        - name: migrate
+          image: simplelogin/app-ci:v4.83.7
+          command: ["sh", "-c", "alembic upgrade head && python init_app.py"]
+          envFrom:
+            - configMapRef:
+                name: simplelogin-config
+            - secretRef:
+                name: simplelogin-app
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: simplelogin-db
+                  key: password
+            - name: DB_URI
+              value: "postgresql://simplelogin:$(DB_PASSWORD)@pg-main-rw.database.svc.cluster.local:5432/simplelogin?sslmode=verify-full&sslrootcert=/etc/pg-ca/ca.crt"
+          volumeMounts:
+            - name: dkim
+              mountPath: /dkim
+              readOnly: true
+            - name: pg-ca
+              mountPath: /etc/pg-ca
+              readOnly: true
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+      containers:
+        - name: web
+          image: simplelogin/app-ci:v4.83.7
+          command: ["gunicorn", "wsgi:app", "-b", "0.0.0.0:7777", "-w", "2", "--timeout", "15"]
+          ports:
+            - containerPort: 7777
+              name: http
+          envFrom:
+            - configMapRef:
+                name: simplelogin-config
+            - secretRef:
+                name: simplelogin-app
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: simplelogin-db
+                  key: password
+            - name: DB_URI
+              value: "postgresql://simplelogin:$(DB_PASSWORD)@pg-main-rw.database.svc.cluster.local:5432/simplelogin?sslmode=verify-full&sslrootcert=/etc/pg-ca/ca.crt"
+          volumeMounts:
+            - name: dkim
+              mountPath: /dkim
+              readOnly: true
+            - name: pg-ca
+              mountPath: /etc/pg-ca
+              readOnly: true
+            - name: upload
+              mountPath: /code/static/upload
+          readinessProbe:
+            tcpSocket:
+              port: 7777
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          livenessProbe:
+            tcpSocket:
+              port: 7777
+            initialDelaySeconds: 60
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 100m
+              memory: 384Mi
+            limits:
+              memory: 1Gi
+      volumes:
+        - name: dkim
+          secret:
+            secretName: simplelogin-dkim
+        - name: pg-ca
+          configMap:
+            name: pg-main-ca
+        - name: upload
+          persistentVolumeClaim:
+            claimName: simplelogin-upload
+---
+# Email handler : cible des transports Postfix (smtp:…:20381).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: simplelogin-email-handler
+  namespace: simplelogin
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: simplelogin-email-handler
+  template:
+    metadata:
+      labels:
+        app: simplelogin-email-handler
+    spec:
+      containers:
+        - name: email-handler
+          image: simplelogin/app-ci:v4.83.7
+          command: ["python", "email_handler.py"]
+          ports:
+            - containerPort: 20381
+              name: smtp
+          envFrom:
+            - configMapRef:
+                name: simplelogin-config
+            - secretRef:
+                name: simplelogin-app
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: simplelogin-db
+                  key: password
+            - name: DB_URI
+              value: "postgresql://simplelogin:$(DB_PASSWORD)@pg-main-rw.database.svc.cluster.local:5432/simplelogin?sslmode=verify-full&sslrootcert=/etc/pg-ca/ca.crt"
+          volumeMounts:
+            - name: dkim
+              mountPath: /dkim
+              readOnly: true
+            - name: pg-ca
+              mountPath: /etc/pg-ca
+              readOnly: true
+          readinessProbe:
+            tcpSocket:
+              port: 20381
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          livenessProbe:
+            tcpSocket:
+              port: 20381
+            initialDelaySeconds: 60
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 768Mi
+      volumes:
+        - name: dkim
+          secret:
+            secretName: simplelogin-dkim
+        - name: pg-ca
+          configMap:
+            name: pg-main-ca
+---
+# Job runner : tâches asynchrones (table job).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: simplelogin-job-runner
+  namespace: simplelogin
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: simplelogin-job-runner
+  template:
+    metadata:
+      labels:
+        app: simplelogin-job-runner
+    spec:
+      containers:
+        - name: job-runner
+          image: simplelogin/app-ci:v4.83.7
+          command: ["python", "job_runner.py"]
+          envFrom:
+            - configMapRef:
+                name: simplelogin-config
+            - secretRef:
+                name: simplelogin-app
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: simplelogin-db
+                  key: password
+            - name: DB_URI
+              value: "postgresql://simplelogin:$(DB_PASSWORD)@pg-main-rw.database.svc.cluster.local:5432/simplelogin?sslmode=verify-full&sslrootcert=/etc/pg-ca/ca.crt"
+          volumeMounts:
+            - name: dkim
+              mountPath: /dkim
+              readOnly: true
+            - name: pg-ca
+              mountPath: /etc/pg-ca
+              readOnly: true
+            - name: upload
+              mountPath: /code/static/upload
+          resources:
+            requests:
+              cpu: 25m
+              memory: 192Mi
+            limits:
+              memory: 512Mi
+      volumes:
+        - name: dkim
+          secret:
+            secretName: simplelogin-dkim
+        - name: pg-ca
+          configMap:
+            name: pg-main-ca
+        - name: upload
+          persistentVolumeClaim:
+            claimName: simplelogin-upload
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: simplelogin-web
+  namespace: simplelogin
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  selector:
+    app: simplelogin-web
+  ports:
+    - name: http
+      port: 7777
+      targetPort: 7777
+---
+# Cible d'EMAIL_HANDLER_HOST côté Postfix
+apiVersion: v1
+kind: Service
+metadata:
+  name: simplelogin-email-handler
+  namespace: simplelogin
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  selector:
+    app: simplelogin-email-handler
+  ports:
+    - name: smtp
+      port: 20381
+      targetPort: 20381
+---
+# Ingress — sl.ffd.link (UI, API des extensions navigateur / apps mobiles)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: simplelogin
+  namespace: simplelogin
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    # CROWDSEC-OFF (temporaire, mise à jour CrowdSec) — valeur cible :
+    #   router.middlewares: traefik-crowdsec@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: sl.ffd.link
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: simplelogin-web
+                port:
+                  number: 7777
+  tls:
+    - secretName: ffd-link-tls
+      hosts:
+        - sl.ffd.link

@@ -1,0 +1,19 @@
+# Base PostgreSQL pour SimpleLogin (alias e-mail @ffd.link).
+# Le rôle propriétaire `simplelogin` est déclaré dans 01-cluster.yaml
+# (spec.managed.roles). Le Secret `simplelogin-db` (mot de passe aléatoire) est
+# généré par le hook pg-secret-init puis répliqué vers le namespace `simplelogin`.
+# Lu par l'app (TLS verify-full) ET par Postfix (lookups pgsql des domaines/alias).
+# Voir infra/postgres/README.md et infra/simplelogin/README.md
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: simplelogin
+  namespace: database
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  name: simplelogin
+  owner: simplelogin
+  cluster:
+    name: pg-main
+  databaseReclaimPolicy: retain
