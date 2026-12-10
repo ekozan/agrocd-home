@@ -1,0 +1,93 @@
+# Login OIDC (Zitadel) via le plugin communautaire « SSO Authentication »
+# (9p4/jellyfin-plugin-sso). Installation et configuration initiale faites par
+# l'initContainer `sso-plugin` de jellyfin.yaml ; procédure Zitadel et limites
+# dans README.md § 5.
+#
+# Pré-requis OpenBao : kv/kubernetes/jellyfin/zitadel { client_id, client_secret }
+#
+# Ce Secret contient le fichier de configuration COMPLET du plugin, copié dans
+# /config au premier démarrage UNIQUEMENT (le plugin réécrit ce fichier : liens
+# de comptes, réglages faits dans l'UI). Pour réappliquer cette version après
+# un changement : supprimer /config/plugins/configurations/SSO-Auth.xml puis
+# redémarrer le pod (cf. README).
+#
+# Format : XmlSerializer .NET de PluginConfiguration (v4.0.0.4) ; la clé du
+# dictionnaire OidConfigs (`zitadel`) est le nom du fournisseur dans les URL
+# /sso/OID/start/zitadel et /sso/OID/redirect/zitadel.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: jellyfin-oidc
+  namespace: jellyfin
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: openbao-backend
+    kind: ClusterSecretStore
+  target:
+    name: jellyfin-oidc
+    creationPolicy: Owner
+    template:
+      engineVersion: v2
+      type: Opaque
+      data:
+        # `html` échappe & < > ' " : valeurs sûres dans le XML.
+        SSO-Auth.xml: |
+          <?xml version="1.0" encoding="utf-8"?>
+          <PluginConfiguration xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+            <SamlConfigs />
+            <OidConfigs>
+              <item>
+                <key><string>zitadel</string></key>
+                <value>
+                  <PluginConfiguration>
+                    <OidEndpoint>https://idp.ffd.link</OidEndpoint>
+                    <OidClientId>{{ .client_id | html }}</OidClientId>
+                    <OidSecret>{{ .client_secret | html }}</OidSecret>
+                    <Enabled>true</Enabled>
+                    <!-- Le plugin gère les droits à chaque connexion SSO. -->
+                    <EnableAuthorization>true</EnableAuthorization>
+                    <EnableAllFolders>true</EnableAllFolders>
+                    <EnabledFolders />
+                    <!-- Admin Jellyfin si le claim jellyfin_roles contient
+                         jellyfin-admin (Action Zitadel, README § 5). -->
+                    <AdminRoles><string>jellyfin-admin</string></AdminRoles>
+                    <!-- Vide : pas de filtrage côté plugin. L'accès est filtré
+                         par Zitadel (« Check authorization on Authentication »). -->
+                    <Roles />
+                    <RoleClaim>jellyfin_roles</RoleClaim>
+                    <EnableFolderRoles>false</EnableFolderRoles>
+                    <FolderRoleMappings />
+                    <EnableLiveTvRoles>false</EnableLiveTvRoles>
+                    <EnableLiveTv>false</EnableLiveTv>
+                    <EnableLiveTvManagement>false</EnableLiveTvManagement>
+                    <LiveTvRoles />
+                    <LiveTvManagementRoles />
+                    <OidScopes />
+                    <DefaultUsernameClaim>preferred_username</DefaultUsernameClaim>
+                    <!-- Jellyfin voit du HTTP derrière Traefik : force https
+                         dans l'URL de redirection envoyée à Zitadel. -->
+                    <SchemeOverride>https</SchemeOverride>
+                    <NewPath>true</NewPath>
+                    <CanonicalLinks />
+                    <DisableHttps>false</DisableHttps>
+                    <DisablePushedAuthorization>false</DisablePushedAuthorization>
+                    <DoNotValidateEndpoints>false</DoNotValidateEndpoints>
+                    <DoNotValidateIssuerName>false</DoNotValidateIssuerName>
+                    <DoNotLoadProfile>false</DoNotLoadProfile>
+                  </PluginConfiguration>
+                </value>
+              </item>
+            </OidConfigs>
+          </PluginConfiguration>
+  data:
+    - secretKey: client_id
+      remoteRef:
+        key: kubernetes/jellyfin/zitadel
+        property: client_id
+    - secretKey: client_secret
+      remoteRef:
+        key: kubernetes/jellyfin/zitadel
+        property: client_secret

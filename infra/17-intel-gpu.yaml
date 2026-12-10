@@ -1,0 +1,35 @@
+# Plugin GPU Intel (intel-device-plugins-for-kubernetes) : expose l'iGPU des
+# nœuds i5-7500T (HD Graphics 630, Gen9.5 Kaby Lake, Quick Sync) comme ressource
+# `gpu.intel.com/i915`, demandée par Jellyfin pour le transcodage matériel.
+#
+# Manifests vendorés dans infra/intel-gpu/ (pas de base kustomize distante :
+# cohérent avec la liste blanche de sources de l'AppProject).
+# Dépend des CRD de NFD (NodeFeatureRule) → après infra/16 (wave 16).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: intel-gpu
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "17"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: homelab
+  source:
+    repoURL: https://github.com/ekozan/agrocd-home.git
+    targetRevision: HEAD
+    path: ./infra/intel-gpu
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: intel-gpu
+  syncPolicy:
+    # Le plugin monte /dev et le socket du kubelet en hostPath → privileged.
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: privileged
+    syncOptions:
+      - CreateNamespace=true
+    automated:
+      prune: true
+      selfHeal: true

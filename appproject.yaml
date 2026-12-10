@@ -40,6 +40,7 @@ spec:
     - https://helm.kasm.com
     - ghcr.io/kelos-dev/charts
     - https://prometheus-community.github.io/helm-charts
+    - https://kubernetes-sigs.github.io/node-feature-discovery/charts
 
   # Seul le cluster local est une destination valide (tous namespaces).
   destinations:
