@@ -130,6 +130,38 @@ spec:
       port: 80
       targetPort: http
 ---
+# Accès HTTP direct depuis le LAN (sans TLS) pour les ESPuino : IP MetalLB
+# (pool 10.99.0.0/24, annoncée en BGP), port 80 → 8080.
+# Restreint au LAN deux fois : loadBalancerSourceRanges (kube-proxy) + la
+# NetworkPolicy allow-lan-http-to-espuino-mediahub (IP source conservée grâce
+# à externalTrafficPolicy: Local). Pas de port-forward WAN vers cette IP.
+apiVersion: v1
+kind: Service
+metadata:
+  name: espuino-mediahub-lan
+  namespace: espuino-mediahub
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    # IP fixe conseillée (les ESPuino la gardent en config) : choisir une
+    # adresse libre du pool et décommenter.
+    # metallb.universe.tf/loadBalancerIPs: "10.99.0.x"
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Local
+  ipFamilyPolicy: SingleStack
+  ipFamilies:
+    - IPv4
+  loadBalancerSourceRanges:
+    - 10.10.0.0/16
+    - 10.5.0.0/16
+  selector:
+    app: espuino-mediahub
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
+---
 # Ingress espuino.ffd.link — LAN / NetBird uniquement (local-only). Cert
 # wildcard *.ffd.link (ffd-link-tls) répliqué par kubernetes-replicator.
 apiVersion: networking.k8s.io/v1
@@ -191,6 +223,28 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: traefik
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+# Accès HTTP direct depuis le LAN (Service espuino-mediahub-lan).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-lan-http-to-espuino-mediahub
+  namespace: espuino-mediahub
+spec:
+  podSelector:
+    matchLabels:
+      app: espuino-mediahub
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 10.10.0.0/16
+        - ipBlock:
+            cidr: 10.5.0.0/16
       ports:
         - protocol: TCP
           port: 8080
