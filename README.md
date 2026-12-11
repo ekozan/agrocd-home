@@ -38,6 +38,7 @@ Kubernetes Cluster
 | NetBird (dashboard, management, signal, relay) | `https://netbird.ffd.link` |
 | Reverse proxy NetBird | `https://*.proxy.ffd.link` (TLS passthrough Traefik) |
 | Kelos Console | `https://kelos.proxy.ffd.link` (reverse proxy NetBird uniquement) |
+| ESPuino MediaHub | `https://espuino.ffd.link` (LAN uniquement) |
 
 ---
 

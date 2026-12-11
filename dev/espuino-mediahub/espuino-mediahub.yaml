@@ -1,0 +1,196 @@
+# /data : db.json (appareils, cartes, affectations) + secret.key — Longhorn.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: espuino-mediahub-data
+  namespace: espuino-mediahub
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 1Gi
+---
+# /media : bibliothèque audio (TrueNAS NFS). Le hub ne fait que la lire
+# (montée en lecture seule) ; on la remplit depuis le dataset TrueNAS.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: espuino-mediahub-media
+  namespace: espuino-mediahub
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: freenas-nfs-csi
+  resources:
+    requests:
+      storage: 50Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: espuino-mediahub
+  namespace: espuino-mediahub
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  replicas: 1
+  # db.json + volume RWO : jamais deux pods en même temps.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: espuino-mediahub
+  template:
+    metadata:
+      labels:
+        app: espuino-mediahub
+    spec:
+      automountServiceAccountToken: false
+      # Lancé directement en www-data (33) : l'entrypoint saute alors son
+      # chown/gosu et vérifie seulement que /data est inscriptible (fsGroup).
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 33
+        runAsGroup: 33
+        fsGroup: 33
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: espuino-mediahub
+          # latest au 2026-12-11 (= sha-78ac545) ; Renovate suit le digest.
+          image: ghcr.io/biologist79/espuino-mediahub:latest@sha256:d815f64748ceab252f9deec291a04190f2aaf00ff20c203968c0b5107d016588
+          env:
+            - name: MEDIAHUB_DATA
+              value: /data
+            - name: MEDIAHUB_MEDIA
+              value: /media
+            - name: TZ
+              value: Europe/Paris
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 15
+          resources:
+            requests:
+              cpu: 10m
+              memory: 96Mi
+            limits:
+              memory: 384Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: media
+              mountPath: /media
+              readOnly: true
+            # Gunicorn (fichiers de heartbeat des workers) écrit dans /tmp.
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: espuino-mediahub-data
+        - name: media
+          persistentVolumeClaim:
+            claimName: espuino-mediahub-media
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: espuino-mediahub
+  namespace: espuino-mediahub
+spec:
+  selector:
+    app: espuino-mediahub
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+# Ingress espuino.ffd.link — LAN / NetBird uniquement (local-only). Cert
+# wildcard *.ffd.link (ffd-link-tls) répliqué par kubernetes-replicator.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: espuino-mediahub
+  namespace: espuino-mediahub
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    # CrowdSec (bouncer + AppSec) + accès LAN uniquement
+    # CROWDSEC-OFF (temporaire, mise à jour CrowdSec) — valeur d'origine :
+    #   router.middlewares: traefik-crowdsec@kubernetescrd,traefik-local-only@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: traefik-local-only@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: espuino.ffd.link
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: espuino-mediahub
+                port:
+                  number: 80
+  tls:
+    - hosts:
+        - espuino.ffd.link
+      secretName: ffd-link-tls
+---
+# default-deny ingress dans le namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: espuino-mediahub
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+# Seul Traefik joint le hub.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-traefik-to-espuino-mediahub
+  namespace: espuino-mediahub
+spec:
+  podSelector:
+    matchLabels:
+      app: espuino-mediahub
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+      ports:
+        - protocol: TCP
+          port: 8080
