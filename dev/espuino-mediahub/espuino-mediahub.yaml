@@ -14,8 +14,37 @@ spec:
     requests:
       storage: 1Gi
 ---
-# /media : bibliothèque audio (TrueNAS NFS). Le hub ne fait que la lire
-# (montée en lecture seule) ; on la remplit depuis le dataset TrueNAS.
+# /media : bibliothèque audio = export NFS (lecture seule) du dataset `arrmedia`
+# sur le TrueNAS. PV statique (pas de CSI, pas de provisionnement) lié au PVC
+# ci-dessous : le PVC garde le pod conforme au profil PSS « restricted »
+# (un volume `nfs` inline ne l'est pas). Retain : rien n'est jamais effacé.
+# Export à créer côté TrueNAS : lecture seule, réseau 10.5.0.0/24 (nœuds),
+# lecture autorisée pour l'UID 33 (Mapall User ou ACL « everyone@ read »).
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: espuino-mediahub-arrmedia
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  capacity:
+    storage: 1Ti   # indicatif : non appliqué pour un PV NFS statique
+  accessModes:
+    - ReadOnlyMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: espuino-mediahub
+    name: espuino-mediahub-media
+  mountOptions:
+    - nfsvers=3
+    - noatime
+  nfs:
+    server: 10.10.0.245
+    # TODO avant merge : chemin réel du dossier audio (ex. /mnt/tank/arrmedia/music)
+    path: /mnt/CHANGE-ME/arrmedia
+    readOnly: true
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -25,11 +54,12 @@ metadata:
     argocd.argoproj.io/sync-wave: "1"
 spec:
   accessModes:
-    - ReadWriteMany
-  storageClassName: freenas-nfs-csi
+    - ReadOnlyMany
+  storageClassName: ""
+  volumeName: espuino-mediahub-arrmedia
   resources:
     requests:
-      storage: 50Gi
+      storage: 1Ti
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -114,6 +144,7 @@ spec:
         - name: media
           persistentVolumeClaim:
             claimName: espuino-mediahub-media
+            readOnly: true
         - name: tmp
           emptyDir: {}
 ---

@@ -9,11 +9,26 @@ carte RFID → contenu, sert les manifests par carte et une UI d'administration
 | Montage | PVC | Classe | Contenu |
 |---------|-----|--------|---------|
 | `/data` | `espuino-mediahub-data` (1 Gi, RWO) | `longhorn` | `db.json` (appareils, cartes, affectations, réglages) + `secret.key` |
-| `/media` | `espuino-mediahub-media` (50 Gi, RWX, **lecture seule**) | `freenas-nfs-csi` | bibliothèque audio |
+| `/media` | `espuino-mediahub-media` → PV statique `espuino-mediahub-arrmedia` (ROX, **lecture seule**, Retain) | export NFS du dataset `arrmedia` (TrueNAS `10.10.0.245`) | bibliothèque audio |
 
-Pas de base externe. Le hub ne copie ni n'écrit jamais dans `/media` : déposer
-les fichiers audio dans le dataset TrueNAS créé par democratic-csi pour le PVC
-`espuino-mediahub-media` (nom visible via `kubectl get pv`).
+Pas de base externe. Le hub ne copie ni n'écrit jamais dans `/media`.
+
+### Export NFS `arrmedia` (TrueNAS, une fois)
+
+Le dataset `arrmedia` est déjà partagé en SMB ; on lui ajoute un export NFS
+(les deux coexistent) :
+
+1. **Shares → NFS → Add** : chemin du dossier audio dans `arrmedia`,
+   **Read Only** coché, réseau autorisé `10.5.0.0/24` (nœuds du cluster).
+2. Droits : le hub lit en UID/GID 33 (www-data). Dataset en ACL NFSv4
+   (preset SMB) → soit **Mapall User** = un utilisateur qui a le droit de lire,
+   soit une entrée ACL `everyone@` en lecture (Read + Traverse).
+3. Reporter le chemin dans `spec.nfs.path` du PV `espuino-mediahub-arrmedia`
+   (`espuino-mediahub.yaml`, valeur `/mnt/CHANGE-ME/arrmedia` à remplacer).
+   ⚠️ Le chemin d'un PV est immuable : après la 1re sync, le changer impose de
+   supprimer PV + PVC (ArgoCD les recrée ; les fichiers du NAS ne bougent pas).
+
+Test depuis un nœud : `showmount -e 10.10.0.245`.
 
 ## Accès : `https://espuino.ffd.link` (LAN / NetBird uniquement)
 
