@@ -1,0 +1,35 @@
+# ESPuino MediaHub — gestion centralisée des cartes RFID → contenus pour les
+# ESPuino (lecteurs audio ESP32) : manifests par carte + UI d'administration.
+# Source : https://github.com/biologist79/ESPuino-Mediahub (Flask/Gunicorn).
+#
+# Accès : https://espuino.ffd.link, LAN uniquement (middleware local-only) :
+# les ESPuino du réseau local doivent joindre le hub, donc pas de SSO NetBird.
+# Cf. dev/espuino-mediahub/README.md.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: espuino-mediahub
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: homelab
+  destination:
+    server: "https://kubernetes.default.svc"
+    namespace: espuino-mediahub
+  source:
+    repoURL: https://github.com/ekozan/agrocd-home.git
+    targetRevision: HEAD
+    path: ./dev/espuino-mediahub
+  syncPolicy:
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/warn: restricted
+        pod-security.kubernetes.io/audit: restricted
+    syncOptions:
+      - CreateNamespace=true
+    automated:
+      prune: true
+      selfHeal: true
