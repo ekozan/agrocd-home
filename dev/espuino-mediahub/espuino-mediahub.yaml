@@ -41,8 +41,8 @@ spec:
     - noatime
   nfs:
     server: 10.10.0.245
-    # TODO avant merge : chemin réel du dossier audio (ex. /mnt/tank/arrmedia/music)
-    path: /mnt/CHANGE-ME/arrmedia
+    # Livres audio enfants (dataset arr, partagé en SMB sous « arrmedia »).
+    path: /mnt/Erebor/arr/media/audiobook-enfant/clean
     readOnly: true
 ---
 apiVersion: v1

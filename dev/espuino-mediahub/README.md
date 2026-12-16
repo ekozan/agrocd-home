@@ -18,13 +18,13 @@ Pas de base externe. Le hub ne copie ni n'écrit jamais dans `/media`.
 Le dataset `arrmedia` est déjà partagé en SMB ; on lui ajoute un export NFS
 (les deux coexistent) :
 
-1. **Shares → NFS → Add** : chemin du dossier audio dans `arrmedia`,
+1. **Shares → NFS → Add** : chemin `/mnt/Erebor/arr/media/audiobook-enfant/clean`,
    **Read Only** coché, réseau autorisé `10.5.0.0/24` (nœuds du cluster).
 2. Droits : le hub lit en UID/GID 33 (www-data). Dataset en ACL NFSv4
    (preset SMB) → soit **Mapall User** = un utilisateur qui a le droit de lire,
    soit une entrée ACL `everyone@` en lecture (Read + Traverse).
-3. Reporter le chemin dans `spec.nfs.path` du PV `espuino-mediahub-arrmedia`
-   (`espuino-mediahub.yaml`, valeur `/mnt/CHANGE-ME/arrmedia` à remplacer).
+3. Chemin repris dans `spec.nfs.path` du PV `espuino-mediahub-arrmedia`
+   (`espuino-mediahub.yaml`).
    ⚠️ Le chemin d'un PV est immuable : après la 1re sync, le changer impose de
    supprimer PV + PVC (ArgoCD les recrée ; les fichiers du NAS ne bougent pas).
 
