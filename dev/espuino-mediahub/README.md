@@ -40,7 +40,8 @@ dans l'UI (Réglages) à la première connexion. `/health` reste public.
 
 Le Service `espuino-mediahub-lan` (LoadBalancer MetalLB, pool `10.99.0.0/24`)
 expose le hub en HTTP simple sur le port 80, pour les ESPuino qui ne gèrent
-pas le HTTPS. Restreint à `10.10.0.0/16` et `10.5.0.0/16`
+pas le HTTPS. Restreint à `10.10.0.0/16`, `10.5.0.0/16` et `10.30.0.0/16`
+(Wi-Fi IoT `hmiot`, où sont les boîtes)
 (`loadBalancerSourceRanges` + NetworkPolicy) ; ne pas ouvrir de port-forward
 WAN vers cette IP. Les pairs NetBird passent par `https://espuino.ffd.link`.
 

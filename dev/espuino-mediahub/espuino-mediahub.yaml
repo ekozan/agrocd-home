@@ -185,6 +185,7 @@ spec:
   loadBalancerSourceRanges:
     - 10.10.0.0/16
     - 10.5.0.0/16
+    - 10.30.0.0/16   # Wi-Fi IoT « hmiot » (boîtes ESPuino)
   selector:
     app: espuino-mediahub
   ports:
@@ -276,6 +277,8 @@ spec:
             cidr: 10.10.0.0/16
         - ipBlock:
             cidr: 10.5.0.0/16
+        - ipBlock:
+            cidr: 10.30.0.0/16   # Wi-Fi IoT « hmiot » (boîtes ESPuino)
       ports:
         - protocol: TCP
           port: 8080
