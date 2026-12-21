@@ -1,8 +1,9 @@
 # Ingress des services du NAS. Mêmes noms que les objets Rancher existants :
 # ArgoCD les adopte (pas de doublon d'hôtes). Accès : LAN + pairs NetBird
 # (middleware local-only-cluster : les pairs NetBird arrivent via le routeur du
-# cluster, dont l'IP de pod 10.42.x.x est vue par Traefik) ; le partage public Ente, Vaultwarden et openbao ont leur Ingress.
-# Wave 0 pour openbao/ente-share/vaultwarden, wave 1 pour l'Ingress principal : les hôtes
+# cluster, dont l'IP de pod 10.42.x.x est vue par Traefik) ; le partage public Ente, Vaultwarden,
+# Home Assistant et openbao ont leur Ingress.
+# Wave 0 pour openbao/ente-share/vaultwarden/homeassistant, wave 1 pour l'Ingress principal : les hôtes
 # retirés de ce dernier sont déjà servis par leur Ingress dédié.
 # Delete=false : supprimer l'Application ne supprime pas ces Ingress.
 # Cf. infra/serviceredirect/README.md.
@@ -103,16 +104,6 @@ spec:
                 name: nasv2
                 port:
                   number: 30149
-    - host: home.ffd.link
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: homev2
-                port:
-                  number: 8123
     - host: komga.ffd.link
       http:
         paths:
@@ -258,6 +249,38 @@ spec:
                 name: nasv2
                 port:
                   number: 20080
+  tls:
+    - hosts:
+        - '*.ffd.link'
+      secretName: ffd-link-tls
+---
+# Home Assistant public : navigateur, app mobile et webhooks utilisables sans
+# NetBird. L'authentification est celle de Home Assistant (pas de SSO devant :
+# l'app mobile ne sait pas le faire) → 2FA sur tous les comptes et
+# ip_ban_enabled, cf. README § Home Assistant.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: homeassistant
+  namespace: serviceredirect
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+    argocd.argoproj.io/sync-options: Delete=false
+    # CROWDSEC-OFF (temporaire, mise à jour CrowdSec) — valeur à rétablir :
+    #   router.middlewares: traefik-crowdsec@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: home.ffd.link
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: homev2
+                port:
+                  number: 8123
   tls:
     - hosts:
         - '*.ffd.link'
