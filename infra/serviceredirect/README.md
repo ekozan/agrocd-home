@@ -6,7 +6,8 @@ Namespace `serviceredirect`, repris par ArgoCD (App `serviceredirect`, `infra/14
 - Ingress `homeserveringress` (classe `traefik`, TLS `ffd-link-tls`) : un hôte
   `*.ffd.link` par service. `home.ffd.link` pointe vers `homev2` (Home Assistant, Endpoints `10.10.0.244:8123`).
 
-Objectif : plus d'exposition publique. Accès **local** (LAN) ou **NetBird**.
+Accès **local** (LAN) ou **NetBird** par défaut ; seuls les hôtes marqués
+**public** ci-dessous sont joignables depuis Internet.
 
 | Hôte | Port NAS | Appli | Distant (hors LAN) |
 |------|----------|-------|--------------------|
@@ -21,7 +22,7 @@ Objectif : plus d'exposition publique. Accès **local** (LAN) ou **NetBird**.
 | `vault.ffd.link` | 20080 | Vaultwarden (apps/extensions/web) | **public** ; `/admin` : LAN / NetBird uniquement (cf. § Vaultwarden) |
 | `openbao.ffd.link` | 14000 | OpenBao | proxy (SSO) ; **appelé par External Secrets** |
 | `homebox.ffd.link` / `komga.ffd.link` | 30149 / 30048 | Homebox / Komga | proxy (SSO) |
-| `home.ffd.link` | 8123 (`homev2`) | Home Assistant | app → client NetBird ; navigateur → proxy |
+| `home.ffd.link` | 8123 (`homev2`) | Home Assistant (app/web) | **public** (cf. § Home Assistant) |
 
 > Une API (apps mobiles, clients S3/Vaultwarden/Ente) ne sait pas faire le SSO
 > web du proxy : elle passe par le client NetBird. Le navigateur passe par
@@ -57,7 +58,7 @@ Les objets gardent `Delete=false` : supprimer l'Application ArgoCD ne supprime n
 le Service, ni les Endpoints, ni les Ingress.
 
 Hors périmètre ArgoCD (reste géré à la main) : le Service et les Endpoints
-`homev2` (Home Assistant, `10.10.0.244:8123`). L'Ingress y fait seulement
+`homev2` (Home Assistant, `10.10.0.244:8123`). L'Ingress `homeassistant` y fait seulement
 référence.
 
 Avant de merger :
@@ -99,6 +100,34 @@ Côté Vaultwarden : `SIGNUPS_ALLOWED=false`, `DOMAIN=https://vault.ffd.link`,
 Le DNS public de `vault.ffd.link` doit pointer vers l'IP publique (le split DNS
 du LAN reste sur Traefik).
 
+### Home Assistant (accès externe)
+
+Ingress dédié `homeassistant` (sans `local-only`, CrowdSec à rétablir) :
+`home.ffd.link` fonctionne hors LAN sans NetBird. La seule barrière est le login
+de Home Assistant : 2FA (TOTP) sur **tous** les comptes, mots de passe forts, HA
+à jour, et pas d'auth provider `trusted_networks` couvrant l'IP du proxy.
+
+Dans `configuration.yaml` :
+
+```yaml
+http:
+  use_x_forwarded_for: true
+  trusted_proxies:
+    - 10.10.0.0/16   # à restreindre aux IP des nœuds k3s (masquerade des pods)
+    - 10.42.0.0/16   # pods (Traefik), si le trafic n'est pas masqueradé
+  ip_ban_enabled: true
+  login_attempts_threshold: 5
+```
+
+Avant d'activer `ip_ban_enabled`, vérifier que HA journalise la vraie IP du client
+et non celle de Traefik : sinon un seul attaquant fait bannir tout le monde.
+
+Le DNS public de `home.ffd.link` pointe déjà vers l'IP WAN (`netbird.ffd.link` en
+est un CNAME) ; le split DNS du LAN reste sur Traefik.
+
+Retour arrière : ajouter à l'Ingress `homeassistant` l'annotation
+`traefik.ingress.kubernetes.io/router.middlewares: traefik-local-only-cluster@kubernetescrd`.
+
 ## 2. DNS pour le LAN et les pairs NetBird
 
 `*.ffd.link` est public : depuis l'extérieur il résout vers l'IP publique, et la
@@ -125,13 +154,13 @@ ligne « proxy (SSO) » du tableau :
 | `nas.proxy.ffd.link` | `10.10.0.245` | 80 |
 | `openbao.proxy.ffd.link` | `10.10.0.245` | 14000 |
 | `homebox.proxy.ffd.link` / `komga.proxy.ffd.link` | `10.10.0.245` | 30149 / 30048 |
-| `home.proxy.ffd.link` | `10.10.0.244` | 8123 |
+| `home.proxy.ffd.link` (optionnel) | `10.10.0.244` | 8123 |
 | `jellyfin.proxy.ffd.link` (optionnel) | `10.10.0.245` | 8096 |
 
 Home Assistant : derrière un reverse proxy, `configuration.yaml` doit déclarer
 `http: use_x_forwarded_for: true` et `trusted_proxies` (IP du proxy/routeur
-NetBird), sinon HA répond 400. L'application mobile Home Assistant passe
-par le client NetBird plutôt que par le SSO du proxy.
+NetBird), sinon HA répond 400. L'application mobile Home Assistant utilise
+`home.ffd.link` (public), pas le SSO du proxy.
 
 Protocole `http`, authentification **SSO** (Zitadel). Pour OpenBao (qui est en
 HTTPS), vérifier le schéma attendu par le backend.
@@ -142,6 +171,7 @@ HTTPS), vérifier le schéma attendu par le backend.
 - Depuis la 4G sans NetBird : 403.
 - Téléphone avec NetBird : application Jellyfin / Ente OK.
 - Vaultwarden depuis la 4G sans NetBird : app OK ; `curl -I https://vault.ffd.link/admin` → 403.
+- Home Assistant depuis la 4G sans NetBird : `curl -I https://home.ffd.link` → plus de 403 ; login et app OK.
 - Navigateur distant : `https://nas.proxy.ffd.link` → login SSO.
 - Partage Ente : ouvrir un lien d'album depuis la 4G sans NetBird → l'album s'affiche, photos comprises ; `curl -I https://ente-api.ffd.link/` depuis la 4G → 403.
 - External Secrets : `kubectl get clustersecretstore openbao-backend` → `Valid`, et
