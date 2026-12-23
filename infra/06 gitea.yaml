@@ -31,6 +31,12 @@ spec:
     helm:
       releaseName: gitea
       valuesObject: 
+        # Le chart 12.7.0 livre Gitea 1.27.0, vulnérable à CVE-2026-60004 (RCE,
+        # exploitée) et CVE-2026-59774 (lecture de fichiers sans compte),
+        # corrigées en 1.27.1. Le chart ajoute le suffixe `-rootless`.
+        # À retirer dès que le chart embarque une version >= 1.27.3.
+        image:
+          tag: "1.27.3"
         ingress:
           enabled: true
           # Protection CrowdSec (bouncer + AppSec) sur Gitea
@@ -46,6 +52,10 @@ spec:
           config:
             server: 
               ROOT_URL: https://git.ffd.link
+            # Inscription libre fermée (ouverte par défaut) : git.ffd.link est
+            # public. Les comptes sont créés par un admin.
+            service:
+              DISABLE_REGISTRATION: true
             # Base sur l'instance CNPG centralisée pg-main (infra/postgres).
             # Rôle/base `gitea`, mot de passe injecté depuis le Secret
             # `gitea-db` (répliqué depuis le ns database).
