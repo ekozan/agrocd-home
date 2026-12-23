@@ -39,6 +39,7 @@ Kubernetes Cluster
 | Reverse proxy NetBird | `https://*.proxy.ffd.link` (TLS passthrough Traefik) |
 | Kelos Console | `https://kelos.proxy.ffd.link` (reverse proxy NetBird uniquement) |
 | ESPuino MediaHub | `https://espuino.ffd.link` (LAN uniquement) + HTTP LAN via IP MetalLB pour les ESPuino |
+| filedrop (partage de fichiers P2P) | `https://filedrop.ffd.link` (LAN uniquement) |
 
 ---
 
@@ -230,6 +231,8 @@ agrocd-home/
 │   ├── oci-repositories.yaml # Registres Helm OCI déclarés auprès d'ArgoCD (enableOCI) : LiteLLM, Kelos
 │   ├── kelos.yaml            # App ArgoCD multi-source : chart OCI Kelos + ./dev/kelos
 │   ├── kelos/                # Token Console, NetworkPolicy (accès NetBird), agent Claude (kelos-agents) + README
+│   ├── filedrop.yaml         # App ArgoCD → ./dev/filedrop (filedrop.ffd.link)
+│   ├── filedrop/             # filedrop (Deployment, Service, Ingress, NetworkPolicies) + README ; image : .github/workflows/filedrop-image.yaml
 │   ├── litellm.yaml
 │   └── litellm-secret.yaml
 │
@@ -279,6 +282,7 @@ agrocd-home/
 | NetBird dashboard | `netbirdio/dashboard` | v2.95.0 | netbird |
 | Reverse proxy NetBird | `netbirdio/reverse-proxy` | 0.81.2 | netbird |
 | Routeur NetBird (client) | `netbirdio/netbird` | 0.81.2 | netbird |
+| filedrop | `ghcr.io/ekozan/filedrop` (construite par ce repo) | commit `257b00a` | filedrop |
 
 ---
 

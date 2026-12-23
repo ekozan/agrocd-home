@@ -1,0 +1,153 @@
+# Serveur filedrop : page web + signalisation WebSocket (/ws). Les fichiers
+# passent directement entre navigateurs ; état en mémoire, donc pas de PVC et un
+# seul réplica (deux pods ne partageraient pas leurs clients).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: filedrop
+  namespace: filedrop
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: filedrop
+  template:
+    metadata:
+      labels:
+        app: filedrop
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000   # utilisateur node de l'image alpine
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: filedrop
+          # Tag = commit de mat-sz/filedrop (ici master au 2026-04-25). Le
+          # workflow filedrop-image lit cette ligne et construit ce commit.
+          image: ghcr.io/ekozan/filedrop:257b00a842c5a0b6579dee06780f0ca47e8ee0ca
+          # node en direct : la commande de l'image (corepack yarn) télécharge
+          # yarn au démarrage et écrit dans le home.
+          workingDir: /app/ws
+          command: ["node", "build/index.js"]
+          env:
+            - name: WS_HOST
+              value: "0.0.0.0"
+            - name: WS_PORT
+              value: "5000"
+            - name: WS_APP_NAME
+              value: filedrop
+            # Chiffrement de bout en bout de la signalisation (exige HTTPS).
+            - name: WS_REQUIRE_CRYPTO
+              value: "1"
+            # filedrop propose les réseaux des clients de même adresse IP. Sur le
+            # LAN, chaque appareil a la sienne : avec X-Forwarded-For, aucun ne
+            # serait proposé. Sans lui, l'adresse vue est celle du pod Traefik.
+            - name: WS_USE_X_FORWARDED_FOR
+              value: "0"
+            # Explicite : l'image embarque un ws/.env qui fixe la limite à 8.
+            - name: WS_MAX_NETWORK_CLIENTS
+              value: "32"
+          ports:
+            - name: http
+              containerPort: 5000
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          # Pas d'endpoint de santé dédié : /manifest.json est servi par l'appli.
+          readinessProbe:
+            httpGet:
+              path: /manifest.json
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /manifest.json
+              port: http
+            initialDelaySeconds: 15
+          resources:
+            requests:
+              cpu: 10m
+              memory: 96Mi
+            limits:
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: filedrop
+  namespace: filedrop
+spec:
+  selector:
+    app: filedrop
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+# Ingress filedrop.ffd.link — LAN / NetBird uniquement (local-only). Cert
+# wildcard *.ffd.link (ffd-link-tls) répliqué par kubernetes-replicator.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: filedrop
+  namespace: filedrop
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    # Accès LAN uniquement
+    # CROWDSEC-OFF (temporaire, mise à jour CrowdSec) — valeur d'origine :
+    #   router.middlewares: traefik-crowdsec@kubernetescrd,traefik-local-only@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: traefik-local-only@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: filedrop.ffd.link
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: filedrop
+                port:
+                  number: 80
+  tls:
+    - hosts:
+        - filedrop.ffd.link
+      secretName: ffd-link-tls
+---
+# default-deny ingress dans le namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: filedrop
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+# Seul Traefik joint filedrop.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-traefik-to-filedrop
+  namespace: filedrop
+spec:
+  podSelector:
+    matchLabels:
+      app: filedrop
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+      ports:
+        - protocol: TCP
+          port: 5000

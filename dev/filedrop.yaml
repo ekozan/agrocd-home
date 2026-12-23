@@ -1,0 +1,34 @@
+# filedrop — partage de fichiers de navigateur à navigateur (WebRTC, P2P).
+# Projet : https://github.com/mat-sz/filedrop. Aucune image officielle : la nôtre
+# est construite par .github/workflows/filedrop-image.yaml.
+#
+# Accès : https://filedrop.ffd.link, LAN / NetBird uniquement.
+# Détails et étape unique après le premier merge : dev/filedrop/README.md.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: filedrop
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: homelab
+  destination:
+    server: "https://kubernetes.default.svc"
+    namespace: filedrop
+  source:
+    repoURL: https://github.com/ekozan/agrocd-home.git
+    targetRevision: HEAD
+    path: ./dev/filedrop
+  syncPolicy:
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/warn: restricted
+        pod-security.kubernetes.io/audit: restricted
+    syncOptions:
+      - CreateNamespace=true
+    automated:
+      prune: true
+      selfHeal: true
