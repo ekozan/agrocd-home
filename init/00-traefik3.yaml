@@ -51,6 +51,15 @@ spec:
               respondingTimeouts:
                 readTimeout: 0
                 idleTimeout: 0
+          # Redirection globale HTTP → HTTPS : sans elle, les Ingress sans
+          # annotation `router.entrypoints` sont aussi servis en clair sur le 80.
+          web:
+            http:
+              redirections:
+                entryPoint:
+                  to: websecure
+                  scheme: https
+                  permanent: true
         service:
             spec:
               type: LoadBalancer
