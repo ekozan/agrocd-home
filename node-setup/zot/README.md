@@ -73,7 +73,7 @@ nœud k3s ──(IP, sans DNS)──▶ Zot 10.10.0.245:5000 ──(1er pull seu
    `config file is valid`, sans `warn` :
 
    ```bash
-   docker run --rm -v /mnt/Erebor/apps/zot/config:/etc/zot:ro ghcr.io/project-zot/zot-linux-amd64:v2.1.23 verify /etc/zot/config.json
+   docker run --rm -v /mnt/Erebor/apps/zot/config:/etc/zot:ro ghcr.io/project-zot/zot-linux-amd64:v2.1.24 verify /etc/zot/config.json
    ```
 
 6. **Apps → Discover Apps → ⋮ → Install via YAML**, nom `zot`, puis coller `compose.yaml`.

@@ -2,7 +2,7 @@
 # Install via YAML). Préparation des fichiers : cf. README.md de ce dossier.
 services:
   zot:
-    image: ghcr.io/project-zot/zot-linux-amd64:v2.1.23
+    image: ghcr.io/project-zot/zot-linux-amd64:v2.1.24
     restart: unless-stopped
     # Utilisateur « apps » de TrueNAS : le dataset doit lui appartenir.
     user: "568:568"
