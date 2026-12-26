@@ -12,10 +12,15 @@ spec:
   source:
     chart: traefik
     repoURL: https://traefik.github.io/charts
-    targetRevision: 42.4.1
+    targetRevision: 42.4.3
     helm:
       releaseName: traefik3
       valuesObject:
+        # Dernier chart 42.x, livré avec Traefik v3.7.20 : l'image est épinglée
+        # plus haut pour les correctifs de sécurité de v3.7.21 et v3.7.23.
+        # À retirer au passage au chart 43 (Traefik v3.8).
+        image:
+          tag: "v3.7.23"
         # Un pod Traefik par nœud. Le Service est en externalTrafficPolicy:
         # Local → un nœud n'annonce l'IP du LoadBalancer en BGP (OPNsense) QUE
         # s'il héberge un pod Traefik. En Deployment (1-2 replicas), seule une
