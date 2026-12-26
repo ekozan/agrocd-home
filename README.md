@@ -267,14 +267,14 @@ agrocd-home/
 | Coder (*désactivé*) | `helm.coder.com/v2` | 2.34.0 | coder |
 | PostgreSQL (Coder) | `charts.bitnami.com/bitnami` | 15.5.x | coder |
 | LiteLLM | OCI `docker.litellm.ai/berriai` (chart `litellm-helm`) | 0.1.2 | litellm |
-| Kelos | OCI `ghcr.io/kelos-dev/charts` (chart `kelos`) | 0.63.0 | kelos-system |
+| Kelos | OCI `ghcr.io/kelos-dev/charts` (chart `kelos`) | 0.66.0 | kelos-system |
 **Manifests bruts (sans Helm)**
 
 | Application | Image | Version | Namespace |
 |-------------|-------|---------|-----------|
 | Tuwunel | `ghcr.io/matrix-construct/tuwunel` | v1.7.1 | matrix |
 | OxiCloud | `diocrafts/oxicloud` | 0.8.0 | oxicloud |
-| Euro-Office | `ghcr.io/euro-office/documentserver` | v9.3.2 | euro-office |
+| Euro-Office | `ghcr.io/euro-office/documentserver` | v9.3.10 | euro-office |
 | NetBird (management, signal, relay) | `netbirdio/{management,signal,relay}` | 0.81.2 | netbird |
 | NetBird dashboard | `netbirdio/dashboard` | v2.95.0 | netbird |
 | Reverse proxy NetBird | `netbirdio/reverse-proxy` | 0.81.2 | netbird |
