@@ -107,6 +107,10 @@ metadata:
     argocd.argoproj.io/sync-wave: "2"
 spec:
   replicas: 1
+  strategy:
+    # RocksDB n'accepte qu'un seul processus : l'ancien pod doit libérer la base
+    # (et le PVC RWO) avant que le nouveau démarre.
+    type: Recreate
   selector:
     matchLabels:
       app: tuwunel
@@ -115,6 +119,10 @@ spec:
       labels:
         app: tuwunel
     spec:
+      # Une montée de version peut migrer la base au premier démarrage. Un arrêt
+      # forcé en pleine migration la laisse à moitié migrée, sans réparation
+      # possible : laisser à Tuwunel le temps d'atteindre un point sûr.
+      terminationGracePeriodSeconds: 1800
       # ── Durcissement (à activer après test) ─────────────────────────────
       # Tuwunel écrit sur /data (RocksDB, PVC Longhorn) et /media (PVC NFS).
       # runAsNonRoot impose un fsGroup pour que l'UID non-root puisse écrire,
@@ -129,7 +137,7 @@ spec:
       #     type: RuntimeDefault
       containers:
         - name: tuwunel
-          image: ghcr.io/matrix-construct/tuwunel:v1.7.1
+          image: ghcr.io/matrix-construct/tuwunel:v1.9.4
           # securityContext:
           #   allowPrivilegeEscalation: false
           #   readOnlyRootFilesystem: true   # config en RO ; data/media sont des volumes
@@ -147,7 +155,8 @@ spec:
               memory: 64Mi
             limits:
               cpu: 500m
-              memory: 256Mi
+              # Marge pour les migrations : un OOMKill équivaut à un arrêt forcé.
+              memory: 1Gi
           volumeMounts:
             - name: config
               mountPath: /etc/tuwunel
@@ -156,6 +165,14 @@ spec:
               mountPath: /data
             - name: media
               mountPath: /media
+          # Le port n'ouvre qu'une fois la migration terminée. Tant que cette
+          # sonde échoue (30 min max), la livenessProbe ne tue pas le pod.
+          startupProbe:
+            httpGet:
+              path: /_matrix/client/versions
+              port: 8008
+            periodSeconds: 10
+            failureThreshold: 180
           readinessProbe:
             httpGet:
               path: /_matrix/client/versions
