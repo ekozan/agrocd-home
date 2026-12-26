@@ -9,7 +9,7 @@ interactif)…
 | Élément | Valeur |
 |---------|--------|
 | Application ArgoCD | `kelos` (`dev/kelos.yaml`, wave 3, multi-source) |
-| Chart | `ghcr.io/kelos-dev/charts/kelos` 0.63.0 (OCI, CRDs incluses) — registre déclaré dans `dev/oci-repositories.yaml` |
+| Chart | `ghcr.io/kelos-dev/charts/kelos` 0.66.0 (OCI, CRDs incluses) — registre déclaré dans `dev/oci-repositories.yaml` |
 | Namespace | `kelos-system` |
 | Console | Service `kelos-console-server` (ClusterIP, port 80 → 8080) |
 | Accès | `https://kelos.proxy.ffd.link` — reverse proxy NetBird uniquement |

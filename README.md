@@ -267,7 +267,7 @@ agrocd-home/
 | Coder (*désactivé*) | `helm.coder.com/v2` | 2.34.0 | coder |
 | PostgreSQL (Coder) | `charts.bitnami.com/bitnami` | 15.5.x | coder |
 | LiteLLM | OCI `docker.litellm.ai/berriai` (chart `litellm-helm`) | 0.1.2 | litellm |
-| Kelos | OCI `ghcr.io/kelos-dev/charts` (chart `kelos`) | 0.63.0 | kelos-system |
+| Kelos | OCI `ghcr.io/kelos-dev/charts` (chart `kelos`) | 0.66.0 | kelos-system |
 **Manifests bruts (sans Helm)**
 
 | Application | Image | Version | Namespace |
