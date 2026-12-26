@@ -23,6 +23,7 @@ import (
 
 const testConfig = `
 title: Test
+account_url: https://idp.example/me
 categories:
   - name: Tous
     apps:
@@ -134,11 +135,11 @@ func TestLoginShowsAppsByRole(t *testing.T) {
 			idp.roles = tc.roles
 			base, c := newPortal(t, idp.URL)
 
-			if _, body := get(t, c, base+"/"); strings.Contains(body, "public.example") || !strings.Contains(body, `href="/login"`) {
+			if _, body := get(t, c, base+"/"); strings.Contains(body, "public.example") || strings.Contains(body, "Mon compte") || !strings.Contains(body, `href="/login"`) {
 				t.Fatalf("page anonyme inattendue :\n%s", body)
 			}
 			code, body := get(t, c, base+"/login")
-			if code != http.StatusOK || !strings.Contains(body, "Alice") || !strings.Contains(body, "https://public.example") {
+			if code != http.StatusOK || !strings.Contains(body, "Alice") || !strings.Contains(body, "https://public.example") || !strings.Contains(body, `href="https://idp.example/me"`) {
 				t.Fatalf("connexion : %d\n%s", code, body)
 			}
 			if got := strings.Contains(body, "switch.example"); got != tc.admin {
@@ -242,6 +243,7 @@ func TestConfig(t *testing.T) {
 		t.Errorf("apps.yaml : %v", err)
 	}
 	for _, bad := range []string{
+		"account_url: 'javascript:alert(1)'",
 		"categories: [{name: A, apps: [{name: x, url: 'javascript:alert(1)'}]}]",
 		"categories: [{name: A, apps: [{name: x, icon: inexistante}]}]",
 		"categories: [{name: A, roles: admin}]",

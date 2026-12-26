@@ -12,6 +12,9 @@
 <header>
   <h1>{{.Title}}</h1>
   <p>{{.User.Name}}</p>
+  {{- if .AccountURL}}
+  <a class="button" href="{{.AccountURL}}">Mon compte</a>
+  {{- end}}
   <form method="post" action="/logout"><button>Se déconnecter</button></form>
 </header>
 <main>
@@ -35,7 +38,7 @@
 <main class="login">
   <h1>{{.Title}}</h1>
   <p>Connectez-vous pour accéder à vos applications.</p>
-  <a class="button" href="/login">Se connecter</a>
+  <a class="button primary" href="/login">Se connecter</a>
 </main>
 {{- end}}
 </body>

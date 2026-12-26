@@ -71,9 +71,10 @@ func (s *server) session(r *http.Request) *Session {
 func (s *server) index(w http.ResponseWriter, r *http.Request) {
 	data := struct {
 		Title      string
+		AccountURL string
 		User       *Session
 		Categories []Category
-	}{Title: s.cfg.Title, User: s.session(r)}
+	}{Title: s.cfg.Title, AccountURL: s.cfg.AccountURL, User: s.session(r)}
 	if data.User != nil {
 		data.Categories = s.cfg.visibleTo(data.User.Roles)
 	}

@@ -93,13 +93,13 @@ button, .button {
   cursor: pointer;
 }
 
-button:hover { border-color: var(--accent); }
+button:hover, .button:hover { border-color: var(--accent); }
 .login { max-width: 26rem; padding-top: 22vh; }
 .login p { margin: .375rem 0 1.5rem; color: var(--muted); }
-.button { padding: .75rem 1.5rem; border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.primary { padding: .75rem 1.5rem; border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
 
 @media (max-width: 30rem) {
   h1 { flex-basis: 100%; }
-  header p { margin-right: auto; }
+  header p { flex-basis: 100%; }
   .login { padding-top: 14vh; }
 }

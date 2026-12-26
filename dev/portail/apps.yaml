@@ -6,6 +6,8 @@
 #   icon  : nom d'un fichier de portail/web/icons (absent = initiale).
 #   url   : absente = affichée grisée, « Adresse à configurer ».
 title: FFD Link
+# Lien « Mon compte » : profil Zitadel (mot de passe, 2FA, passkeys).
+account_url: https://idp.ffd.link/ui/console/users/me
 
 categories:
   - name: Médias

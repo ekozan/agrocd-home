@@ -15,6 +15,7 @@ import (
 // Config est le contenu de apps.yaml.
 type Config struct {
 	Title      string     `yaml:"title"`
+	AccountURL string     `yaml:"account_url"` // page « Mon compte » ; vide = lien masqué
 	Categories []Category `yaml:"categories"`
 }
 
@@ -52,6 +53,9 @@ func parseConfig(raw []byte) (*Config, error) {
 	if c.Title == "" {
 		c.Title = "Portail"
 	}
+	if c.AccountURL != "" && !validURL(c.AccountURL) {
+		return nil, fmt.Errorf("account_url : URL http(s) invalide : %q", c.AccountURL)
+	}
 	for _, cat := range c.Categories {
 		if cat.Name == "" {
 			return nil, errors.New("catégorie sans nom")
@@ -60,11 +64,8 @@ func parseConfig(raw []byte) (*Config, error) {
 			if a.Name == "" {
 				return nil, fmt.Errorf("catégorie %q : app sans nom", cat.Name)
 			}
-			if a.URL != "" {
-				u, err := url.Parse(a.URL)
-				if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
-					return nil, fmt.Errorf("app %q : URL http(s) invalide : %q", a.Name, a.URL)
-				}
+			if a.URL != "" && !validURL(a.URL) {
+				return nil, fmt.Errorf("app %q : URL http(s) invalide : %q", a.Name, a.URL)
 			}
 			if a.Icon != "" && icons[a.Icon] == "" {
 				return nil, fmt.Errorf("app %q : icône inconnue : %q", a.Name, a.Icon)
@@ -72,6 +73,11 @@ func parseConfig(raw []byte) (*Config, error) {
 		}
 	}
 	return &c, nil
+}
+
+func validURL(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && u.Host != "" && (u.Scheme == "https" || u.Scheme == "http")
 }
 
 // visibleTo renvoie les catégories que ces rôles permettent d'afficher.
