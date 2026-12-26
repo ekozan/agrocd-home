@@ -1,0 +1,106 @@
+# Apps affichées par le portail. Seul fichier à modifier pour ajouter un lien :
+# ArgoCD recrée le ConfigMap et redémarre le pod.
+#
+#   role  : rôle Zitadel requis pour VOIR la catégorie (absent = tout compte
+#           connecté). Ce n'est pas un contrôle d'accès : chaque app garde le sien.
+#   icon  : nom d'un fichier de portail/web/icons (absent = initiale).
+#   url   : absente = affichée grisée, « Adresse à configurer ».
+title: FFD Link
+
+categories:
+  - name: Médias
+    apps:
+      - name: Jellyfin
+        description: Films et séries
+        url: https://jellyfin.ffd.link
+        icon: jellyfin
+      - name: Jellyseerr
+        description: Demandes de films
+        url: https://jellyseerr.ffd.link
+      - name: Komga
+        description: BD et mangas
+        url: https://komga.ffd.link
+      - name: Ente
+        description: Photos
+        url: https://ente.ffd.link
+        icon: ente
+
+  - name: Quotidien
+    apps:
+      - name: Home Assistant
+        description: Maison
+        url: https://home.ffd.link
+        icon: homeassistant
+      - name: Mail
+        icon: mail
+      - name: Fichiers
+        description: OxiCloud et documents
+        url: https://cloud.ffd.link
+        icon: folder
+      - name: Mots de passe
+        description: Vaultwarden
+        url: https://vault.ffd.link
+        icon: vaultwarden
+      - name: Homebox
+        description: Inventaire
+        url: https://homebox.ffd.link
+      - name: ESPuino
+        description: Cartes et livres audio
+        url: https://espuino.ffd.link
+
+  - name: Développement
+    role: admin
+    apps:
+      - name: Gitea
+        description: Dépôts Git
+        url: https://git.ffd.link
+        icon: gitea
+      - name: Kasm
+        description: Bureaux distants
+        url: https://kasm.ffd.link
+      - name: Mermaid
+        description: Diagrammes
+        url: https://mermaid.proxy.ffd.link
+        icon: mermaid
+      - name: Kelos
+        description: Agents de code
+        url: https://kelos.proxy.ffd.link
+
+  - name: Réseau
+    role: admin
+    apps:
+      - name: Points d'accès WiFi
+        icon: wifi
+      - name: Switch
+        icon: switch
+      - name: OPNsense
+        icon: opnsense
+      - name: NetBird
+        description: VPN
+        url: https://netbird.ffd.link
+
+  - name: Administration
+    role: admin
+    apps:
+      - name: NAS
+        description: TrueNAS
+        url: https://nas.ffd.link
+        icon: truenas
+      - name: ArgoCD
+        description: Déploiements
+        url: https://argocd.ffd.link
+        icon: argo
+      - name: Grafana
+        description: Supervision
+        url: https://grafana.ffd.link
+        icon: grafana
+      - name: Zitadel
+        description: Comptes et accès
+        url: https://idp.ffd.link
+      - name: OpenBao
+        description: Secrets
+        url: https://openbao.ffd.link
+        icon: openbao
+      - name: Console S3
+        description: Stockage objet
+        url: https://s3-console.ffd.link

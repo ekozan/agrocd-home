@@ -1,0 +1,11 @@
+# Kustomize pour une seule raison : le ConfigMap généré porte un hash de
+# apps.yaml dans son nom, donc modifier un lien redémarre le pod tout seul.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: portail
+resources:
+  - portail.yaml
+configMapGenerator:
+  - name: portail-apps
+    files:
+      - apps.yaml

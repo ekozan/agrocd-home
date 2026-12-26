@@ -39,6 +39,7 @@ Kubernetes Cluster
 | Reverse proxy NetBird | `https://*.proxy.ffd.link` (TLS passthrough Traefik) |
 | Kelos Console | `https://kelos.proxy.ffd.link` (reverse proxy NetBird uniquement) |
 | ESPuino MediaHub | `https://espuino.ffd.link` (LAN uniquement) + HTTP LAN via IP MetalLB pour les ESPuino |
+| Portail (*désactivé*, cf. [`portail/README.md`](portail/README.md)) | `https://portail.ffd.link` (LAN uniquement) |
 
 ---
 
@@ -232,6 +233,8 @@ agrocd-home/
 │   ├── kelos/                # Token Console, NetworkPolicy (accès NetBird), agent Claude (kelos-agents) + README
 │   ├── litellm.yaml
 │   └── litellm-secret.yaml
+│
+├── portail/                  # Code Go du portail d'accueil (manifests : dev/portail, App : dev/disabled/portail.yaml)
 │
 ├── scripts/
 │   └── clean-master-node.sh    # Nettoyage d'un nœud master (hors ArgoCD, dry-run par défaut)

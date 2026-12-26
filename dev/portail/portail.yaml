@@ -1,0 +1,179 @@
+# Client OIDC Zitadel (PKCE, sans client_secret) + clé des cookies de session.
+# Pré-requis OpenBao : kv/kubernetes/portail/zitadel { client_id, session_key }
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: portail-oidc
+  namespace: portail
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: openbao-backend
+    kind: ClusterSecretStore
+  target:
+    name: portail-oidc
+    creationPolicy: Owner
+  data:
+    - secretKey: client_id
+      remoteRef:
+        key: kubernetes/portail/zitadel
+        property: client_id
+    - secretKey: session_key
+      remoteRef:
+        key: kubernetes/portail/zitadel
+        property: session_key
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: portail
+  namespace: portail
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: portail
+  template:
+    metadata:
+      labels:
+        app: portail
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532   # utilisateur nonroot de distroless
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: portail
+          # Construite depuis ./portail (cf. portail/README.md).
+          image: ghcr.io/ekozan/portail:0.1.0
+          env:
+            - name: PORTAIL_BASE_URL
+              value: https://portail.ffd.link
+            - name: PORTAIL_OIDC_ISSUER
+              value: https://idp.ffd.link
+            - name: PORTAIL_OIDC_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: portail-oidc
+                  key: client_id
+            - name: PORTAIL_SESSION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: portail-oidc
+                  key: session_key
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: apps
+              mountPath: /etc/portail
+              readOnly: true
+      volumes:
+        - name: apps
+          configMap:
+            name: portail-apps
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: portail
+  namespace: portail
+spec:
+  selector:
+    app: portail
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+# portail.ffd.link : LAN + NetBird. Variante -cluster car les pairs NetBird
+# arrivent avec une IP de pod (cf. infra/serviceredirect/README.md).
+# Cert wildcard ffd-link-tls répliqué par kubernetes-replicator.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: portail
+  namespace: portail
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    # CROWDSEC-OFF (temporaire, mise à jour CrowdSec) — valeur à rétablir :
+    #   router.middlewares: traefik-crowdsec@kubernetescrd,traefik-local-only-cluster@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: traefik-local-only-cluster@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: portail.ffd.link
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: portail
+                port:
+                  number: 80
+  tls:
+    - hosts:
+        - portail.ffd.link
+      secretName: ffd-link-tls
+---
+# default-deny ingress dans le namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: portail
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+# Seul Traefik joint le portail.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-traefik-to-portail
+  namespace: portail
+spec:
+  podSelector:
+    matchLabels:
+      app: portail
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+      ports:
+        - protocol: TCP
+          port: 8080

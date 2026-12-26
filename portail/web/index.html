@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{{.Title}}</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+{{- if .User}}
+<header>
+  <h1>{{.Title}}</h1>
+  <p>{{.User.Name}}</p>
+  <form method="post" action="/logout"><button>Se déconnecter</button></form>
+</header>
+<main>
+  {{- range .Categories}}
+  <section>
+    <h2>{{.Name}}</h2>
+    <ul>
+      {{- range .Apps}}
+      <li>
+        {{- if .URL}}<a href="{{.URL}}">{{template "app" .}}</a>
+        {{- else}}<div class="todo">{{template "app" .}}</div>{{end -}}
+      </li>
+      {{- end}}
+    </ul>
+  </section>
+  {{- else}}
+  <p>Aucune application n'est disponible pour ce compte.</p>
+  {{- end}}
+</main>
+{{- else}}
+<main class="login">
+  <h1>{{.Title}}</h1>
+  <p>Connectez-vous pour accéder à vos applications.</p>
+  <a class="button" href="/login">Se connecter</a>
+</main>
+{{- end}}
+</body>
+</html>
+{{define "app"}}<span class="icon" aria-hidden="true">{{if .Icon}}{{icon .Icon}}{{else}}{{initial .Name}}{{end}}</span><span class="text"><strong>{{.Name}}</strong><small>{{if .URL}}{{.Description}}{{else}}Adresse à configurer{{end}}</small></span>{{end}}
