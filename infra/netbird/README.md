@@ -2,8 +2,8 @@
 
 | Composant | URL | Image |
 |-----------|-----|-------|
-| Dashboard, API, management, signal, relay | `https://netbird.ffd.link` | `netbirdio/{management,signal,relay}:0.84.0`, `netbirdio/dashboard:v2.100.0` |
-| Reverse proxy NetBird | `https://*.proxy.ffd.link` | `netbirdio/reverse-proxy:0.84.0` |
+| Dashboard, API, management, signal, relay | `https://netbird.ffd.link` | `netbirdio/{management,signal,relay}:0.86.0`, `netbirdio/dashboard:v2.104.0` |
+| Reverse proxy NetBird | `https://*.proxy.ffd.link` | `netbirdio/reverse-proxy:0.86.0` |
 
 Déployé par l'Application ArgoCD `netbird` (`infra/13-netbird.yaml`, sync-wave 13),
 en manifests bruts (ex-chart `totmicro/netbird` 1.8.2, plus publié depuis
