@@ -160,7 +160,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: livekit
-          image: livekit/livekit-server:v1.13.11
+          image: livekit/livekit-server:v1.14.1
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -293,7 +293,9 @@ spec:
           type: RuntimeDefault
       containers:
         - name: lk-jwt-service
-          image: ghcr.io/element-hq/lk-jwt-service:0.4.4
+          # Rester en 0.10.x : la 0.11 ne démarre plus en mode autonome. Elle impose
+          # un « application service » (MSC4502/MSC4512), documenté pour Synapse.
+          image: ghcr.io/element-hq/lk-jwt-service:0.10.1
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
