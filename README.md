@@ -255,7 +255,7 @@ agrocd-home/
 | Cert-Manager | `charts.jetstack.io` | 1.15.x | cert-manager |
 | Trust-Manager | `charts.jetstack.io` | latest | cert-manager |
 | External-Secrets | `charts.external-secrets.io` | 0.19.x | external-secrets |
-| Kubernetes-Replicator | `helm.mittwald.de` | 2.10.x | kube-system |
+| Kubernetes-Replicator | `helm.mittwald.de` | 2.12.x | kube-system |
 | Zitadel | `charts.zitadel.com` | 9.5.x | zitadel |
 | CloudNativePG (opérateur) | `cloudnative-pg.github.io/charts` | 0.28.3 (PG op. 1.29.1) | cnpg-system |
 | PostgreSQL `pg-main` | image `ghcr.io/cloudnative-pg/postgresql` | 16 | database |

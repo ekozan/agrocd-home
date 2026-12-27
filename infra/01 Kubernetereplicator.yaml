@@ -12,9 +12,17 @@ spec:
   source:
     chart: kubernetes-replicator
     repoURL: https://helm.mittwald.de
-    targetRevision: 2.10.*
+    targetRevision: 2.12.*
     helm:
       releaseName: kubernetes-replicator
+      valuesObject:
+        # Depuis la 2.12.5, `replicate-to` est refusé par défaut : seuls ces
+        # namespaces sources peuvent copier vers les autres (regex sur le nom
+        # complet). Quiconque peut y créer un Secret peut écrire partout : n'y
+        # mettre que des namespaces d'administration.
+        pushAllowedSourceNamespaces:
+          - cert-manager # ffd-link-tls (infra/post-certmanager/ffd-link.yaml)
+          - database # <rôle>-db (infra/postgres/00-secrets-init.yaml)
   destination:
     server: "https://kubernetes.default.svc"
     namespace: kube-system
