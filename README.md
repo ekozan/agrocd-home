@@ -252,7 +252,7 @@ agrocd-home/
 | Traefik 3 | `traefik.github.io/charts` | 34.3.0 | kube-system |
 | CrowdSec | `crowdsecurity.github.io/helm-charts` | 0.24.0 | crowdsec |
 | Vault | `helm.releases.hashicorp.com` | 0.28.x | vault |
-| Cert-Manager | `charts.jetstack.io` | 1.15.x | cert-manager |
+| Cert-Manager | `charts.jetstack.io` | 1.16.x | cert-manager |
 | Trust-Manager | `charts.jetstack.io` | latest | cert-manager |
 | External-Secrets | `charts.external-secrets.io` | 0.19.x | external-secrets |
 | Kubernetes-Replicator | `helm.mittwald.de` | 2.10.x | kube-system |
