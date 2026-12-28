@@ -110,6 +110,12 @@ Avant de déployer, les secrets suivants doivent être présents dans Vault / Op
 - Clés API LLM (Anthropic, etc.) pour LiteLLM
 - Client secret Zitadel pour Tuwunel (injecté via ExternalSecret → Secret `tuwunel-oidc-secret`, clé `TUWUNEL_OIDC_CLIENT_SECRET`)
 - *(Element Call : la clé/secret d'API LiveKit est générée automatiquement dans le cluster par un Job de bootstrap — aucun secret à fournir.)*
+- Jeton d'enregistrement du runner Gitea Actions : Secret `gitea/runner-secret`, clé `runner-token`, créé à la main une fois Gitea démarré :
+
+  ```bash
+  kubectl -n gitea create secret generic runner-secret \
+    --from-literal=runner-token="$(kubectl -n gitea exec deploy/gitea -c gitea -- gitea actions generate-runner-token)"
+  ```
 - Certificats TLS si non gérés par Cert-Manager
 
 ### 3. Appliquer les ArgoCD Applications
@@ -261,7 +267,7 @@ agrocd-home/
 | PostgreSQL `pg-main` | image `ghcr.io/cloudnative-pg/postgresql` | 16 | database |
 | PostgreSQL (Zitadel, *legacy*) | `charts.bitnami.com/bitnami` | 15.x | zitadel |
 | Gitea | `dl.gitea.com/charts/` | 12.4.0 | gitea |
-| Gitea Act Runner | `dl.gitea.com/charts/` | 0.1.0 | gitea |
+| Gitea Act Runner | `dl.gitea.com/charts/` | 0.1.4 | gitea |
 | Democratic-CSI | `democratic-csi.github.io/charts/` | 0.15.1 | democratic-csi |
 | Kasm Workspaces | `helm.kasm.com` | 1.1190.6 | kasm |
 | Coder (*désactivé*) | `helm.coder.com/v2` | 2.34.0 | coder |
