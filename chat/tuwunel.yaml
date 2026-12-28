@@ -42,6 +42,16 @@ spec:
           allow_federation = true
           log = "warn"
 
+          # Traefik ajoute l'IP du client en dernier dans X-Forwarded-For. Sans
+          # ce réglage, tous les essais de mot de passe partagent la même limite.
+          [global.http]
+          ip_source = "rightmost_x_forwarded_for"
+
+          # Les envois sont refusés sous 1 Gio libre par défaut (depuis la 2.0) :
+          # trop pour le PVC tuwunel-data de 2 Gi, où les médias sont stockés.
+          [global.media]
+          upload_min_free_space = "256 MiB"
+
           [global.well_known]
           client = "https://matrix.ffd.link"
           server = "matrix.ffd.link:443"
@@ -54,6 +64,10 @@ spec:
           issuer_url = "https://idp.ffd.link"
           client_id = "{{ .client_id }}"
           client_secret = "{{ .client_secret }}"
+          # URL déclarée dans Zitadel. Sans cette ligne, la 2.1 utilise
+          # /_tuwunel/sso/callback/<client_id>, que Zitadel refuserait. L'ancien
+          # chemin est servi jusqu'à la 3.0 : déclarer le nouveau d'ici là.
+          callback_url = "https://matrix.ffd.link/_matrix/client/unstable/login/sso/callback/{{ .client_id }}"
           scopes = ["openid", "profile", "email"]
   data:
     - secretKey: client_id
@@ -137,7 +151,7 @@ spec:
       #     type: RuntimeDefault
       containers:
         - name: tuwunel
-          image: ghcr.io/matrix-construct/tuwunel:v1.9.4
+          image: ghcr.io/matrix-construct/tuwunel:v2.1.1
           # securityContext:
           #   allowPrivilegeEscalation: false
           #   readOnlyRootFilesystem: true   # config en RO ; data/media sont des volumes
