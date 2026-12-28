@@ -22,10 +22,53 @@ spec:
   source:
     chart: actions
     repoURL: https://dl.gitea.com/charts/
-    targetRevision: 0.1.0
+    targetRevision: 0.1.4
     helm:
       releaseName: gitea
       valuesObject: 
         enabled: true
+        # Jeton d'enregistrement, créé à la main (cf. README, étape 2).
         existingSecret: "runner-secret"
         existingSecretKey: "runner-token"
+        # Obligatoire : sans cette URL, le chart refuse de se générer et aucun
+        # runner n'est déployé. Service interne, sans passer par Traefik.
+        giteaRootURL: "http://gitea-http.gitea.svc.cluster.local:3000"
+        # Garde le label `app.kubernetes.io/name: actions-act-runner`, renommé
+        # par le chart 0.1.1 : la NetworkPolicy egress du runner (#112) le vise.
+        nameOverride: "actions-act"
+        global:
+          storageClass: longhorn
+        statefulset:
+          timezone: Europe/Paris
+          runner:
+            resources:
+              requests:
+                cpu: 50m
+                memory: 64Mi
+              limits:
+                memory: 512Mi
+            config: |
+              log:
+                level: info
+              runner:
+                capacity: 1
+              cache:
+                enabled: false
+              container:
+                require_docker: true
+                docker_timeout: 300s
+          # Les jobs tournent dans ce conteneur (Docker-in-Docker PRIVILÉGIÉ) :
+          # sans limites explicites, le LimitRange du namespace le bride à 1 Gi.
+          dind:
+            # MTU sous celui des pods (1450 avec flannel VXLAN), y compris sur le
+            # réseau créé pour chaque job : évite des téléchargements bloqués.
+            extraArgs:
+              - --mtu=1400
+              - --default-network-opt=bridge=com.docker.network.driver.mtu=1400
+            resources:
+              requests:
+                cpu: 100m
+                memory: 256Mi
+              limits:
+                cpu: "2"
+                memory: 4Gi
