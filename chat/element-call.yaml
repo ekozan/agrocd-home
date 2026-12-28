@@ -295,7 +295,7 @@ spec:
         - name: lk-jwt-service
           # Rester en 0.10.x : la 0.11 ne démarre plus en mode autonome. Elle impose
           # un « application service » (MSC4502/MSC4512), documenté pour Synapse.
-          image: ghcr.io/element-hq/lk-jwt-service:0.10.1
+          image: ghcr.io/element-hq/lk-jwt-service:0.11.0
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
