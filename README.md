@@ -249,7 +249,7 @@ agrocd-home/
 
 | Application | Chart | Version | Namespace |
 |-------------|-------|---------|-----------|
-| Traefik 3 | `traefik.github.io/charts` | 34.3.0 | kube-system |
+| Traefik 3 | `traefik.github.io/charts` | 43.4.0 | kube-system |
 | CrowdSec | `crowdsecurity.github.io/helm-charts` | 0.24.0 | crowdsec |
 | Vault | `helm.releases.hashicorp.com` | 0.28.x | vault |
 | Cert-Manager | `charts.jetstack.io` | 1.15.x | cert-manager |
