@@ -22,8 +22,8 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mermaid-live
-          # latest au 2026-12-24 ; Renovate suit le digest.
-          image: ghcr.io/mermaid-js/mermaid-live-editor@sha256:42a0cfba7abc2775b4fee9023634f89515058c950dbf51d9e6342d79a51d3026
+          # latest au 2026-12-28 ; Renovate suit le digest.
+          image: ghcr.io/mermaid-js/mermaid-live-editor@sha256:7324d97c23034e22f196c4f13da7023e0074189b4b0947173b64f92e1440e02f
           ports:
             - name: http
               containerPort: 8080

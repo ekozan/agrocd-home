@@ -94,8 +94,8 @@ spec:
           type: RuntimeDefault
       containers:
         - name: espuino-mediahub
-          # latest au 2026-12-11 (= sha-78ac545) ; Renovate suit le digest.
-          image: ghcr.io/biologist79/espuino-mediahub:latest@sha256:d815f64748ceab252f9deec291a04190f2aaf00ff20c203968c0b5107d016588
+          # latest au 2026-12-26 (= sha-7beff1f) ; Renovate suit le digest.
+          image: ghcr.io/biologist79/espuino-mediahub:latest@sha256:bd3dfdc9a107a39304e9630a5b1ee8ae9be0cf1975260e82da2a497a4568332e
           env:
             - name: MEDIAHUB_DATA
               value: /data
