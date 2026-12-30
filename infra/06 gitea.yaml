@@ -53,7 +53,44 @@ spec:
               paths:
                 - path: /
                   pathType: Prefix
+        # Mot de passe du compte `gitea_admin`, lu dans OpenBao :
+        #   bao kv put -mount=kv kubernetes/gitea/admin password="$(openssl rand -hex 24)"
+        # Wave -1 : tant qu'OpenBao n'a pas la valeur, la sync s'arrête là et le
+        # Gitea en place n'est pas modifié.
+        extraDeploy:
+          - apiVersion: external-secrets.io/v1
+            kind: ExternalSecret
+            metadata:
+              name: gitea-admin
+              namespace: gitea
+              annotations:
+                argocd.argoproj.io/sync-wave: "-1"
+            spec:
+              refreshInterval: 1h
+              secretStoreRef:
+                name: openbao-backend
+                kind: ClusterSecretStore
+              target:
+                name: gitea-admin
+                creationPolicy: Owner
+                template:
+                  engineVersion: v2
+                  # Garde `password` et ajoute le nom du compte, clé attendue
+                  # par le chart.
+                  mergePolicy: Merge
+                  data:
+                    username: gitea_admin
+              data:
+                - secretKey: password
+                  remoteRef:
+                    key: kubernetes/gitea/admin
+                    property: password
         gitea:
+          # Le chart réapplique ce mot de passe à chaque démarrage de Gitea : une
+          # rotation dans OpenBao prend effet au redémarrage suivant. Un compte
+          # désactivé le reste.
+          admin:
+            existingSecret: gitea-admin
           config:
             server: 
               ROOT_URL: https://git.ffd.link
