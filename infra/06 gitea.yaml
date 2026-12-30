@@ -31,12 +31,17 @@ spec:
     helm:
       releaseName: gitea
       valuesObject: 
-        # Le chart 12.7.0 livre Gitea 1.27.0, vulnérable à CVE-2026-60004 (RCE,
-        # exploitée) et CVE-2026-59774 (lecture de fichiers sans compte),
-        # corrigées en 1.27.1. Le chart ajoute le suffixe `-rootless`.
-        # À retirer dès que le chart embarque une version >= 1.27.3.
+        # Le chart 12.7.0 livre Gitea 1.27.0 : l'image est donc épinglée ici.
+        # Gitea ne corrige que sa dernière version majeure (29.x), d'où ce choix.
+        # Le chart ajoute le suffixe `-rootless`. À retirer dès que le chart
+        # embarque une version >= 29.0.0.
+        # Migration de base à sens unique : pas de retour sans sauvegarde.
         image:
-          tag: "1.27.3"
+          tag: "29.0.0"
+        # Arrête l'ancien pod avant de démarrer le nouveau : deux versions ne
+        # doivent pas écrire en même temps pendant une migration de base.
+        strategy:
+          type: Recreate
         ingress:
           enabled: true
           # Protection CrowdSec (bouncer + AppSec) sur Gitea
