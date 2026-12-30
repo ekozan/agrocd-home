@@ -1,8 +1,9 @@
 # Ingress des services du NAS. Mêmes noms que les objets Rancher existants :
 # ArgoCD les adopte (pas de doublon d'hôtes). Accès : LAN + pairs NetBird
 # (middleware local-only-cluster : les pairs NetBird arrivent via le routeur du
-# cluster, dont l'IP de pod 10.42.x.x est vue par Traefik) ; le partage public Ente et openbao ont leur Ingress.
-# Wave 0 pour openbao/ente-share, wave 1 pour l'Ingress principal : les hôtes
+# cluster, dont l'IP de pod 10.42.x.x est vue par Traefik) ; le partage public Ente, Vaultwarden,
+# Home Assistant et openbao ont leur Ingress.
+# Wave 0 pour openbao/ente-share/vaultwarden/homeassistant, wave 1 pour l'Ingress principal : les hôtes
 # retirés de ce dernier sont déjà servis par leur Ingress dédié.
 # Delete=false : supprimer l'Application ne supprime pas ces Ingress.
 # Cf. infra/serviceredirect/README.md.
@@ -14,7 +15,9 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "1"
     argocd.argoproj.io/sync-options: Delete=false
-    traefik.ingress.kubernetes.io/router.middlewares: traefik-crowdsec@kubernetescrd,traefik-local-only-cluster@kubernetescrd
+    # CROWDSEC-OFF (temporaire, mise à jour CrowdSec) — valeur d'origine :
+    #   router.middlewares: traefik-crowdsec@kubernetescrd,traefik-local-only-cluster@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: traefik-local-only-cluster@kubernetescrd
 spec:
   ingressClassName: traefik
   rules:
@@ -78,10 +81,13 @@ spec:
                 name: nasv2
                 port:
                   number: 80
+    # Vaultwarden : seul /admin reste ici (local-only). Le reste (apps,
+    # extensions, coffre web) est public via l'Ingress `vaultwarden` ; la règle
+    # Host + PathPrefix(/admin), plus longue, l'emporte sur celle de `vaultwarden`.
     - host: vault.ffd.link
       http:
         paths:
-          - path: /
+          - path: /admin
             pathType: Prefix
             backend:
               service:
@@ -98,16 +104,6 @@ spec:
                 name: nasv2
                 port:
                   number: 30149
-    - host: home.ffd.link
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: homev2
-                port:
-                  number: 8123
     - host: komga.ffd.link
       http:
         paths:
@@ -132,7 +128,9 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "0"
     argocd.argoproj.io/sync-options: Delete=false
-    traefik.ingress.kubernetes.io/router.middlewares: traefik-crowdsec@kubernetescrd,traefik-local-only-cluster@kubernetescrd
+    # CROWDSEC-OFF (temporaire, mise à jour CrowdSec) — valeur d'origine :
+    #   router.middlewares: traefik-crowdsec@kubernetescrd,traefik-local-only-cluster@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: traefik-local-only-cluster@kubernetescrd
 spec:
   ingressClassName: traefik
   rules:
@@ -163,7 +161,8 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "0"
     argocd.argoproj.io/sync-options: Delete=false
-    traefik.ingress.kubernetes.io/router.middlewares: traefik-crowdsec@kubernetescrd
+    # CROWDSEC-OFF (temporaire, mise à jour CrowdSec) — valeur d'origine :
+    #   router.middlewares: traefik-crowdsec@kubernetescrd
 spec:
   ingressClassName: traefik
   rules:
@@ -218,6 +217,70 @@ spec:
                 name: nasv2
                 port:
                   number: 9000
+  tls:
+    - hosts:
+        - '*.ffd.link'
+      secretName: ffd-link-tls
+---
+# Vaultwarden public (CrowdSec seulement) : apps mobiles, extensions et coffre
+# web utilisables sans NetBird. Les données sont chiffrées côté client, mais
+# l'hôte est exposé : désactiver les inscriptions (SIGNUPS_ALLOWED=false),
+# activer le 2FA sur les comptes. /admin reste local-only (homeserveringress).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vaultwarden
+  namespace: serviceredirect
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+    argocd.argoproj.io/sync-options: Delete=false
+    # CROWDSEC-OFF (temporaire, mise à jour CrowdSec) — valeur d'origine :
+    #   router.middlewares: traefik-crowdsec@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: vault.ffd.link
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: nasv2
+                port:
+                  number: 20080
+  tls:
+    - hosts:
+        - '*.ffd.link'
+      secretName: ffd-link-tls
+---
+# Home Assistant public : navigateur, app mobile et webhooks utilisables sans
+# NetBird. L'authentification est celle de Home Assistant (pas de SSO devant :
+# l'app mobile ne sait pas le faire) → 2FA sur tous les comptes et
+# ip_ban_enabled, cf. README § Home Assistant.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: homeassistant
+  namespace: serviceredirect
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+    argocd.argoproj.io/sync-options: Delete=false
+    # CROWDSEC-OFF (temporaire, mise à jour CrowdSec) — valeur à rétablir :
+    #   router.middlewares: traefik-crowdsec@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: home.ffd.link
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: homev2
+                port:
+                  number: 8123
   tls:
     - hosts:
         - '*.ffd.link'

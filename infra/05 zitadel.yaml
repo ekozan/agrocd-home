@@ -34,7 +34,7 @@ spec:
         replicaCount: 1
         image:
           # Overrides the image tag whose default is the chart appVersion.
-          tag: "v4.20.3"
+          tag: "v4.23.2"
         login:
           ingress:
             enabled: true
@@ -44,7 +44,7 @@ spec:
           loginServiceKeySecretName: zitadel-login-service-key
           image:
             # Overrides the image tag whose default is the chart appVersion.
-            tag: "v4.20.3"
+            tag: "v4.23.2"
         zitadel:
           masterkeySecretName: zitadel-masterkey
           configSecretName: zitadel-secrets
@@ -74,8 +74,9 @@ spec:
         ingress:
           enabled: true
           # Protection CrowdSec (bouncer + AppSec) sur l'IdP Zitadel
-          annotations:
-            traefik.ingress.kubernetes.io/router.middlewares: traefik-crowdsec@kubernetescrd
+          annotations: {}
+            # CROWDSEC-OFF (temporaire, mise à jour CrowdSec) — valeur d'origine :
+            #   router.middlewares: traefik-crowdsec@kubernetescrd
           hosts:
             - host: idp.ffd.link
               paths:

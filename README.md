@@ -38,6 +38,7 @@ Kubernetes Cluster
 | NetBird (dashboard, management, signal, relay) | `https://netbird.ffd.link` |
 | Reverse proxy NetBird | `https://*.proxy.ffd.link` (TLS passthrough Traefik) |
 | Kelos Console | `https://kelos.proxy.ffd.link` (reverse proxy NetBird uniquement) |
+| ESPuino MediaHub | `https://espuino.ffd.link` (LAN uniquement) + HTTP LAN via IP MetalLB pour les ESPuino |
 
 ---
 
@@ -51,6 +52,44 @@ Kubernetes Cluster
 | Helm | 3.x (pour debug local uniquement) |
 
 > ArgoCD doit être déjà installé et fonctionnel sur le cluster avant d'appliquer ce repo.
+
+### Cache d'images (Zot sur le NAS)
+
+Un cache « pull-through » Zot tourne sur le NAS (`10.10.0.245:5000`, app TrueNAS hors du cluster)
+pour docker.io, quay.io, ghcr.io et registry.k8s.io. Les nœuds le joignent par IP, avec retour
+automatique au registre d'origine s'il ne répond pas. Installation :
+[`node-setup/zot/README.md`](node-setup/zot/README.md). Configuration des nœuds :
+`sudo ./node-setup/k3s-registries.sh`.
+
+### Authentification GitHub d'ArgoCD
+
+Sans identifiants, ArgoCD interroge GitHub en anonyme et finit par être limité. Le
+Secret `argocd-github-creds` (modèle `repo-creds` pour `https://github.com/ekozan/`) est
+produit par External Secrets depuis OpenBao
+([`infra/post-externalsecrets/argocd-github-creds.yaml`](infra/post-externalsecrets/argocd-github-creds.yaml)).
+
+1. Créer un PAT GitHub *fine-grained* : dépôt `ekozan/agrocd-home` uniquement, permission
+   **Contents: Read-only**.
+2. Le stocker dans OpenBao :
+
+   ```bash
+   bao kv put -mount=kv kubernetes/argocd/github token="github_pat_..."
+   ```
+
+3. **Uniquement si ArgoCD est déjà limité** (il ne peut alors pas lire ce manifest),
+   créer un Secret temporaire à la main :
+
+   ```bash
+   kubectl -n argocd create secret generic github-creds-bootstrap \
+     --from-literal=type=git \
+     --from-literal=url=https://github.com/ekozan/ \
+     --from-literal=username=x-access-token \
+     --from-literal=password="github_pat_..."
+   kubectl -n argocd label secret github-creds-bootstrap argocd.argoproj.io/secret-type=repo-creds
+   ```
+
+   Le supprimer quand `argocd-github-creds` existe
+   (`kubectl -n argocd get secret argocd-github-creds`).
 
 ---
 
@@ -194,6 +233,9 @@ agrocd-home/
 │   ├── litellm.yaml
 │   └── litellm-secret.yaml
 │
+├── scripts/
+│   └── clean-master-node.sh    # Nettoyage d'un nœud master (hors ArgoCD, dry-run par défaut)
+│
 └── chat/
     ├── tuwunel.yaml            # Tuwunel — manifests bruts (NS, ConfigMap, PVC, Deployment, Service, Ingress, ExternalSecret)
     └── element-call.yaml       # MatrixRTC — LiveKit (SFU) + lk-jwt-service + Ingress + LoadBalancer média (MetalLB)
@@ -207,7 +249,7 @@ agrocd-home/
 
 | Application | Chart | Version | Namespace |
 |-------------|-------|---------|-----------|
-| Traefik 3 | `traefik.github.io/charts` | 34.3.0 | kube-system |
+| Traefik 3 | `traefik.github.io/charts` | 43.4.0 | kube-system |
 | CrowdSec | `crowdsecurity.github.io/helm-charts` | 0.24.0 | crowdsec |
 | Vault | `helm.releases.hashicorp.com` | 0.28.x | vault |
 | Cert-Manager | `charts.jetstack.io` | 1.15.x | cert-manager |
@@ -225,18 +267,18 @@ agrocd-home/
 | Coder (*désactivé*) | `helm.coder.com/v2` | 2.34.0 | coder |
 | PostgreSQL (Coder) | `charts.bitnami.com/bitnami` | 15.5.x | coder |
 | LiteLLM | OCI `docker.litellm.ai/berriai` (chart `litellm-helm`) | 0.1.2 | litellm |
-| Kelos | OCI `ghcr.io/kelos-dev/charts` (chart `kelos`) | 0.63.0 | kelos-system |
+| Kelos | OCI `ghcr.io/kelos-dev/charts` (chart `kelos`) | 0.66.0 | kelos-system |
 **Manifests bruts (sans Helm)**
 
 | Application | Image | Version | Namespace |
 |-------------|-------|---------|-----------|
-| Tuwunel | `ghcr.io/matrix-construct/tuwunel` | v1.7.1 | matrix |
+| Tuwunel | `ghcr.io/matrix-construct/tuwunel` | v1.9.4 | matrix |
 | OxiCloud | `diocrafts/oxicloud` | 0.8.0 | oxicloud |
-| Euro-Office | `ghcr.io/euro-office/documentserver` | v9.3.2 | euro-office |
-| NetBird (management, signal, relay) | `netbirdio/{management,signal,relay}` | 0.81.2 | netbird |
-| NetBird dashboard | `netbirdio/dashboard` | v2.95.0 | netbird |
-| Reverse proxy NetBird | `netbirdio/reverse-proxy` | 0.81.2 | netbird |
-| Routeur NetBird (client) | `netbirdio/netbird` | 0.81.2 | netbird |
+| Euro-Office | `ghcr.io/euro-office/documentserver` | v9.3.10 | euro-office |
+| NetBird (management, signal, relay) | `netbirdio/{management,signal,relay}` | 0.86.1 | netbird |
+| NetBird dashboard | `netbirdio/dashboard` | v2.104.0 | netbird |
+| Reverse proxy NetBird | `netbirdio/reverse-proxy` | 0.86.1 | netbird |
+| Routeur NetBird (client) | `netbirdio/netbird` | 0.86.1 | netbird |
 
 ---
 
@@ -618,6 +660,34 @@ argocd app sync infra
 > Toujours écrire `applications.argoproj.io` en entier : Rancher installe
 > `apps.catalog.cattle.io`, dont le nom court `app` l'emporte
 > (`kubectl get app infra` → « apps.catalog.cattle.io "infra" not found »).
+
+---
+
+## Maintenance — nettoyage d'un nœud master
+
+Le script [`scripts/clean-master-node.sh`](scripts/clean-master-node.sh) (hors ArgoCD, à lancer **en root sur le nœud**) nettoie un master k3s / RKE2 (détection automatique). Il est en **dry-run par défaut** : il affiche ce qui serait supprimé sans rien modifier.
+
+| Section | Action |
+|---------|--------|
+| `images` | `crictl rmi --prune`, conteneurs arrêtés, sandboxes NotReady |
+| `logs` | journald (`--journal-max`, `--log-days`), logs tournés de `/var/log` et `/var/log/pods`, troncature de `containerd.log` / `kubelet.log` trop gros |
+| `etcd` | purge des snapshots etcd (`--etcd-retention`) + défragmentation du membre local (etcdctl ; sur RKE2 via le conteneur etcd). SQLite (kine) : rapport seul |
+| `longhorn` | volumes **détachés** sans PV, avec PV supprimé ou `Released` ; répliques orphelines (`orphans.longhorn.io`) du nœud. **Validation obligatoire volume par volume**, même avec `--yes` |
+| `k8s` | pods `Failed` / `Evicted` / `Succeeded` de tout le cluster |
+| `system` | cache apt/dnf/zypper, coredumps |
+
+```bash
+# Rapport seul (aucune modification)
+sudo ./scripts/clean-master-node.sh
+
+# Nettoyage interactif (confirmation par section)
+sudo ./scripts/clean-master-node.sh --apply
+
+# Sans confirmation pour les sections non destructives
+sudo ./scripts/clean-master-node.sh --apply --yes --only images,logs,system
+```
+
+> En HA, lancer le script **un master à la fois** : la défragmentation etcd bloque brièvement le membre local.
 
 ---
 

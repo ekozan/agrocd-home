@@ -2,8 +2,8 @@
 
 | Composant | URL | Image |
 |-----------|-----|-------|
-| Dashboard, API, management, signal, relay | `https://netbird.ffd.link` | `netbirdio/{management,signal,relay}:0.81.2`, `netbirdio/dashboard:v2.95.0` |
-| Reverse proxy NetBird | `https://*.proxy.ffd.link` | `netbirdio/reverse-proxy:0.81.2` |
+| Dashboard, API, management, signal, relay | `https://netbird.ffd.link` | `netbirdio/{management,signal,relay}:0.86.1`, `netbirdio/dashboard:v2.104.0` |
+| Reverse proxy NetBird | `https://*.proxy.ffd.link` | `netbirdio/reverse-proxy:0.86.1` |
 
 Déployé par l'Application ArgoCD `netbird` (`infra/13-netbird.yaml`, sync-wave 13),
 en manifests bruts (ex-chart `totmicro/netbird` 1.8.2, plus publié depuis
@@ -59,7 +59,6 @@ grep -q '{{' <<<"$CFG" && echo "STOP : ConfigMap déjà migrée"
 bao kv put -mount=kv kubernetes/netbird/server \
   datastore_encryption_key="$(jq -r .DataStoreEncryptionKey <<<"$CFG")" \
   idp_service_user_secret="$(jq -r .IdpManagerConfig.ClientConfig.ClientSecret <<<"$CFG")" \
-  turn_server_password="$(jq -r '.TURNConfig.Turns[0].Password' <<<"$CFG")" \
   relay_password="$(sec relayPassword)" \
   idp_client_id="$(sec idpClientID)"
 ```
@@ -97,6 +96,49 @@ Un wildcard `*.ffd.link` existant couvre déjà ces noms **tant que**
 le 443 arrive déjà sur Traefik. Le client NetBird embarqué dans le proxy joint
 Signal et le relay via `netbird.ffd.link` : le hairpin NAT (ou un split DNS)
 doit fonctionner depuis le cluster.
+
+### STUN (UDP 3478)
+
+Le relais embarque un serveur STUN (`NB_ENABLE_STUN`) qui remplace coturn : les
+pairs y découvrent leur adresse publique pour se connecter **en direct**. Sans
+lui (`Checking...` dans `netbird status -d`), tout passe par le relais.
+
+1. Le Service `netbird-relay-stun` (`relay.yaml`) reçoit une IP LoadBalancer :
+   `kubectl -n netbird get svc netbird-relay-stun`.
+2. OPNsense : port forward **UDP 3478** (WAN) → cette IP, port 3478.
+3. DNS : le split DNS (Unbound, wildcard `*.ffd.link` → `10.100.0.1`) envoie
+   `netbird.ffd.link` vers Traefik, qui n'écoute pas en UDP 3478 → STUN bloqué
+   en `Checking...`, y compris pour les pairs distants qui utilisent le DNS de
+   la maison (groupe `HomeDns`). Pas d'override possible dans Unbound : le
+   wildcard est une zone `redirect` et Unbound refuse de démarrer (« local-data
+   in redirect zone must reside at top of zone »).
+
+   Solution : groupe de nameservers NetBird (dashboard → DNS → Nameservers)
+   `Google DNS`, match domain `netbird.ffd.link` → `8.8.8.8`, `8.8.4.4`,
+   groupe `All`. Plus spécifique que `HomeDns` (`ALL`), il fait résoudre
+   `netbird.ffd.link` en IP publique par tous les clients NetBird. Les pairs du
+   LAN passent par le NAT reflection des port forwards WAN 443 et UDP 3478
+   (à garder activé). Les nœuds du cluster restent en `Checking...` (kube-proxy
+   intercepte les IP LoadBalancer en local) : sans conséquence, ils se
+   connectent en P2P par leur adresse LAN.
+
+   Le groupe doit aussi contenir `home.ffd.link` : `netbird.ffd.link` est un
+   CNAME vers `home.ffd.link`, et macOS résout la cible du CNAME à part (sinon
+   `HomeDns` → `10.100.0.1`).
+
+   **IPv6** : `home.ffd.link` a un AAAA (adresse WAN de l'OPNsense) et les
+   clients IPv6 tentent le STUN en IPv6. Le Service `netbird-relay-stun` est en
+   double pile (`PreferDualStack`) ; sur l'OPNsense, port forward WAN **UDP,
+   destination `[AAAA de home.ffd.link]` port 3478 → IPv6 du Service** (`kubectl
+   -n netbird get svc netbird-relay-stun -o jsonpath='{.status.loadBalancer.ingress}'`),
+   même principe qu'en IPv4.
+
+   Plus de `turn.ffd.link` ni de `TURNConfig`.
+4. Vérifier : `netbird status -d` doit afficher le STUN `Available`, et les
+   pairs passer de `Relayed` à `P2P` quand c'est possible.
+
+Pas de plage UDP de relais (49152-65535) à ouvrir : le relais TURN est assuré
+par `rels://netbird.ffd.link:443/relay`.
 
 ### 4. Zitadel (SSO des services du proxy)
 
@@ -171,6 +213,7 @@ ne fonctionnent pas (constaté en 0.80) : une ressource domaine donne « invalid
 | `crowdsec.proxy.ffd.link` | ClusterIP `crowdsec/crowdsec-web-ui`, `http` 3000 | `crowdsec.ffd.link` (`local-only`) |
 | `kasm.proxy.ffd.link` | ClusterIP du Service proxy de Kasm (`kubectl -n kasm get svc`) | `kasm.ffd.link` (`local-only`) |
 | `kelos.proxy.ffd.link` | ClusterIP `kelos-system/kelos-console-server`, `http` 80 | — (pas de route Traefik, cf. `dev/kelos/`) |
+| `mermaid.proxy.ffd.link` | ClusterIP `mermaid-live/mermaid-live`, `http` 80 | — (pas de route Traefik, cf. `dev/mermaid-live/`) |
 | `home.proxy.ffd.link` | Peer `homeassistant` | — |
 
 ```bash

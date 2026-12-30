@@ -90,7 +90,7 @@ spec:
     spec:
       containers:
         - name: oxicloud
-          image: diocrafts/oxicloud:0.8.6
+          image: diocrafts/oxicloud:0.10.1
           ports:
             - containerPort: 8086
               name: http
@@ -233,7 +233,8 @@ metadata:
     traefik.ingress.kubernetes.io/router.tls: "true"
     # Middleware à corps AppSec plafonné (gros uploads OxiCloud) — cf.
     # init/02-crowdsec-bouncer.yaml. Les autres services gardent traefik-crowdsec.
-    traefik.ingress.kubernetes.io/router.middlewares: traefik-crowdsec-largebody@kubernetescrd
+    # CROWDSEC-OFF (temporaire, mise à jour CrowdSec) — valeur d'origine :
+    #   router.middlewares: traefik-crowdsec-largebody@kubernetescrd
 spec:
   ingressClassName: traefik
   rules:

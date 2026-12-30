@@ -31,17 +31,18 @@ spec:
     helm:
       releaseName: gitea
       valuesObject: 
-        # Le chart 12.7.0 embarque Gitea 1.27.0 (appVersion) ; on épingle
-        # l'image explicitement (Gitea est passé à la numérotation 28.x).
-        # Le chart ajoute le suffixe -rootless (image.rootless: true par défaut)
-        # → docker.gitea.com/gitea:28.4.0-rootless
+        # Le chart 12.7.0 livre Gitea 1.27.0, vulnérable à CVE-2026-60004 (RCE,
+        # exploitée) et CVE-2026-59774 (lecture de fichiers sans compte),
+        # corrigées en 1.27.1. Le chart ajoute le suffixe `-rootless`.
+        # À retirer dès que le chart embarque une version >= 1.27.3.
         image:
-          tag: "28.4.0"
+          tag: "1.27.3"
         ingress:
           enabled: true
           # Protection CrowdSec (bouncer + AppSec) sur Gitea
-          annotations:
-            traefik.ingress.kubernetes.io/router.middlewares: traefik-crowdsec@kubernetescrd
+          annotations: {}
+            # CROWDSEC-OFF (temporaire, mise à jour CrowdSec) — valeur d'origine :
+            #   router.middlewares: traefik-crowdsec@kubernetescrd
           hosts:
             - host: git.ffd.link
               paths:
@@ -51,21 +52,31 @@ spec:
           config:
             server: 
               ROOT_URL: https://git.ffd.link
+            # Inscription libre fermée (ouverte par défaut) : git.ffd.link est
+            # public. Les comptes sont créés par un admin.
+            service:
+              DISABLE_REGISTRATION: true
+            # Base sur l'instance CNPG centralisée pg-main (infra/postgres).
+            # Rôle/base `gitea`, mot de passe injecté depuis le Secret
+            # `gitea-db` (répliqué depuis le ns database).
+            database:
+              DB_TYPE: postgres
+              HOST: pg-main-rw.database.svc:5432
+              NAME: gitea
+              USER: gitea
+              SSL_MODE: require
+          additionalConfigFromEnvs:
+            - name: GITEA__DATABASE__PASSWD
+              valueFrom:
+                secretKeyRef:
+                  name: gitea-db
+                  key: password
         postgresql-ha:
           enabled: false
+        # Ancien PostgreSQL embarqué (Bitnami) désactivé : données migrées
+        # vers pg-main (infra/postgres/migration/03-gitea.yaml).
         postgresql:
-          image:
-            repository: bitnamilegacy/postgresql
-            tag: 16
-          enabled: true
-          global:
-            postgresql:
-              service:
-                ports:
-                  postgresql: 5432
-          primary:
-            persistence:
-              size: 10Gi
+          enabled: false
         valkey-cluster:
           enabled: false
         valkey:
