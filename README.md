@@ -107,6 +107,7 @@ cd agrocd-home
 Avant de déployer, les secrets suivants doivent être présents dans Vault / OpenBao :
 
 - Credentials TrueNAS (Democratic-CSI) : NFS et SMB
+- Mot de passe admin de Gitea : `kv/kubernetes/gitea/admin`, propriété `password`
 - Clés API LLM (Anthropic, etc.) pour LiteLLM
 - Client secret Zitadel pour Tuwunel (injecté via ExternalSecret → Secret `tuwunel-oidc-secret`, clé `TUWUNEL_OIDC_CLIENT_SECRET`)
 - *(Element Call : la clé/secret d'API LiveKit est générée automatiquement dans le cluster par un Job de bootstrap — aucun secret à fournir.)*
